@@ -6,7 +6,6 @@
 #   ./dotfiles.sh sync             save, check for private data, commit and push
 #   ./dotfiles.sh restore [group]  repo -> home, e.g. "restore terminal"
 #
-# dotfiles-sync.timer runs sync every evening.
 # restore keeps every file it replaces in ~/.local/state/dotfiles-backup/<time>/.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")" && pwd)"
@@ -102,7 +101,7 @@ sync() {
     for _ in 1 2 3 4 5 6; do git fetch -q origin main 2>/dev/null && break; sleep "${SYNC_WAIT:-10}"; done
     ahead="$(git rev-list --count origin/main..HEAD)"
     if [ "$ahead" -gt 0 ]; then
-        git push -q origin main || { notify "Saved here, but the push to GitHub failed. It tries again tomorrow."; exit 1; }
+        git push -q origin main || { notify "Saved here, but the push to GitHub failed. The next sync tries again."; exit 1; }
         echo "pushed $ahead commit(s)"
     elif [ "$held" -eq 0 ]; then
         echo "nothing new"
@@ -155,5 +154,5 @@ case "${1:-}" in
         if [ -d "$backup" ]; then echo "Replaced files are in $backup"; fi
         echo "Next: the steps after 'restore' in README.md"
         ;;
-    *) sed -n '2,10s/^# \{0,1\}//p' "$0"; exit 1 ;;
+    *) sed -n '2,9s/^# \{0,1\}//p' "$0"; exit 1 ;;
 esac
