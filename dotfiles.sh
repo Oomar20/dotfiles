@@ -74,7 +74,7 @@ sync() {
     collect "$repo"
 
     # Only what this script manages is committed; edits to the README and so on are left alone.
-    mapfile -t paths < <(entries | cut -f1; printf '%s\n' files.txt desktop/dconf.ini packages/flatpak.txt)
+    mapfile -t paths < <(entries | cut -f1; printf '%s\n' files.txt desktop/dconf.ini packages/flatpak.txt packages/dnf.txt)
     mapfile -d '' -t changed < <(git diff --name-only --no-renames -z HEAD -- "${paths[@]}"; git ls-files -z --others --exclude-standard -- "${paths[@]}")
     if [ ${#changed[@]} -gt 0 ]; then
         local -A hold=()
