@@ -28,6 +28,8 @@ scripts/bin/game-launchers              .local/bin/game-launchers
 scripts/bin/minecraft-discord-bridge    .local/bin/minecraft-discord-bridge
 scripts/bin/osu-discord-bridge          .local/bin/osu-discord-bridge
 scripts/bin/rofi-wifi-menu              .local/bin/rofi-wifi-menu
+scripts/systemd/dotfiles-sync.service   .config/systemd/user/dotfiles-sync.service
+scripts/systemd/dotfiles-sync.timer     .config/systemd/user/dotfiles-sync.timer
 scripts/systemd/heavy.slice             .config/systemd/user/heavy.slice
 scripts/systemd/heavy.slice.d/99-memory-pressure.conf .config/systemd/user/heavy.slice.d/99-memory-pressure.conf
 scripts/systemd/appimage-icons.path     .config/systemd/user/appimage-icons.path

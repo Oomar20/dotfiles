@@ -24,10 +24,12 @@ flock -n 9 || { echo "another run is active, stopping"; exit 0; }
 days=$(python3 -I "$BASE/extract.py" prepare) || { notify "Couldn't read sessions, see log"; exit 1; }
 echo "days: ${days:-none}"
 
-# The logical date (a day starts at 05:00), the weekly review still due, pages over their word budget.
+# The logical date (a day starts at 05:00), the weekly review still due, pages over their word budget,
+# and the open items the user ticked or deleted.
 context=$(python3 -I "$BASE/extract.py" context) || { notify "Couldn't read the vault, see log"; exit 1; }
-{ read -r today; read -r week; read -r over; } <<<"$context"
+{ read -r today; read -r week; read -r over; read -r closed; } <<<"$context"
 echo "today: $today | weekly review due: $week | over budget: $over"
+echo "closed open items: $closed"
 
 # Notes saved from app/web chats, waiting to be filed.
 mkdir -p "$VAULT/Inbox/Processed" "$VAULT/Projects/Master's 2027" "$VAULT/Life" "$VAULT/Reference"
@@ -56,6 +58,7 @@ else
   sync_info="never"
 fi
 echo "last chat sync: $sync_info"
+export SYNC_INFO="$sync_info"  # finish puts the reminder in Monday's brief
 
 conflicts=$(find "$VAULT" -name '*.sync-conflict-*' -not -path '*/.stversions/*' | wc -l)
 [ "$conflicts" -eq 0 ] || echo "sync conflicts in the vault: $conflicts"
@@ -73,7 +76,7 @@ prompt=${prompt//'~/Obsidian/Notes'/"$VAULT"}
 prompt=${prompt//TODAY_PLACEHOLDER/"$today"}
 prompt=${prompt//WEEK_PLACEHOLDER/"$week"}
 prompt=${prompt//BUDGET_PLACEHOLDER/"$over"}
-prompt=${prompt//SYNC_PLACEHOLDER/"$sync_info"}
+prompt=${prompt//CLOSED_PLACEHOLDER/"$closed"}
 prompt=${prompt//INBOX_PLACEHOLDER/"$inbox_list"}
 
 cd "$VAULT" || exit 1
@@ -114,7 +117,7 @@ problems=$(python3 -I "$BASE/extract.py" finish "$backup")
 finished=$?
 [ -z "$problems" ] || echo "check: $problems"
 
-context=$(python3 -I "$BASE/extract.py" context) && echo "still over budget: $(tail -1 <<<"$context")"
+context=$(python3 -I "$BASE/extract.py" context) && echo "still over budget: $(sed -n 3p <<<"$context")"
 
 for f in "${inbox[@]}"; do mv --backup=numbered -- "$f" "$VAULT/Inbox/Processed/"; done
 notify "$(tail -1 <<<"${result:-Journal updated}")${problems:+

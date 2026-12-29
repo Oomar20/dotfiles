@@ -14,10 +14,11 @@ Type
 Layout
 - Date, links and colour key, then three equal panels: Today, Applications, Projects. One column on a phone, Today first
 - A tile is a ring, a name, a date on the right, and at most two lines of text. Panels 22px corners, tiles 13px
-- Then Hours (heatmap of about 25px squares filling the full row with as many weeks as fit, never stretched cells; weekly bars under it; paused projects folded below) and Journal, each a full-width row. The small square beside a day's hours is that day's heatmap shade
+- Then Hours (heatmap of about 25px squares filling the full row with as many weeks as fit, never stretched cells; time per category under it, the newest day beside the last 7 days; paused projects folded below) and Journal, each a full-width row. The small square beside a day's hours is that day's heatmap shade
 
 Data
-- Today: `Today.md`, written each morning by the journal job from the brief and Deadlines
+- Today: `Today.md`, built by the journal job from `Reference/Open items.md` and Deadlines each morning, and again when Open items changes
+- Time on this laptop: `Reference/Time.md`, redrawn every 15 minutes by `~/.local/share/time-tracker/timelog.py` (rules in `rules.toml` there). Totals only, no window titles, because the vault syncs to the phone. One teal for every category, grey for Unsorted; names carry the meaning
 - Applications and Projects: `Strips` views in their `.base` files, live
 
 Never

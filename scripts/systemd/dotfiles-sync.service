@@ -1,0 +1,8 @@
+[Unit]
+Description=Save config changes to the dotfiles repo on GitHub
+
+[Service]
+Type=oneshot
+ExecStart=%h/Code/dotfiles/dotfiles.sh sync
+Nice=10
+TimeoutStartSec=10min

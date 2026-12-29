@@ -215,8 +215,28 @@ def masters_sites():
     return _masters
 
 
+_repos = None
+def own_repos():
+    """{owner/name: folder} for the projects in ~/Code that are on GitHub."""
+    global _repos
+    if _repos is None:
+        _repos = {}
+        for name in code_folders():
+            try:
+                with open(os.path.join(HOME, "Code", name, ".git", "config"), encoding="utf-8") as f:
+                    for r in re.findall(r"github\.com[:/]([^/\s]+/[^/\s]+?)(?:\.git)?/?\s*$", f.read(), re.M):
+                        _repos.setdefault(r.lower(), f"~/Code/{name}")
+            except OSError:
+                continue
+    return _repos
+
+
 def site_category(url):
     u = urllib.parse.urlsplit(url)
+    if (u.hostname or "").lower() == "github.com":  # one of the user's projects, or else just reading
+        repo = "/".join(u.path.lower().strip("/").split("/")[:2])
+        if repo in own_repos():
+            return folder_category(own_repos()[repo])
     host, where = (u.hostname or "").lower().removeprefix("www."), None
     full, best = host + u.path, (0, None)
     for cat, sites in R["sites"].items():

@@ -4,8 +4,9 @@
 Usage:
   extract.py prepare   writes work/<day>.md files + work/days.json, prints the days
   extract.py context   prints the logical date, the weekly review that is due and the pages over budget
-  extract.py finish    checks the written journals, fills their summary/hours properties,
-                       points Today.md at the newest brief and marks the finished days as done
+  extract.py finish    checks the written journals, fills their summary/hours properties, writes the brief
+                       from Reference/Open items.md, updates Today.md and marks the finished days as done
+  extract.py today     only redraws Today.md (runs when the user ticks something on Open items)
 A "day" runs from 05:00 to 05:00 local time, so late-night work counts toward the day before.
 """
 import glob, json, os, re, sys, tarfile
@@ -19,6 +20,9 @@ STATE = os.path.join(BASE, "state.json")
 PROJECTS = os.path.expanduser("~/.claude/projects")
 SKIP_PROJECTS = ("scratchpad", "-tmp-")  # test runs
 JOB_PROJECT = "Obsidian-Notes"  # `claude -p` runs in here are this job; sessions the user opens there count
+OPEN_ITEMS = os.path.join(VAULT, "Reference", "Open items.md")  # the standing list; the brief only shows what is new on it
+SNAPSHOT = os.path.join(BASE, "open-items.json")  # the list as the last run left it, to see what the user ticked or deleted
+QUIET_DAYS, OFF_DAYS = 7, 14  # days without work: asked about once, then taken off the list
 OWN_SECTIONS = ("## Morning brief", "## From Claude", "## From my chats")
 BUDGETS = [  # (path prefix in the vault, words); the first match wins
     ("Projects/Master's 2027/Archive.md", None), ("Projects/Master's 2027/Master's Overview.md", 1200),
@@ -192,6 +196,8 @@ def context():
         if cap and words > cap:
             over.append(f"{rel} ({words} words, budget {cap})")
     print("; ".join(over) or "none")
+    done, gone, off = closed_items()
+    print(" | ".join(f"{label}: {'; '.join(x)}" for label, x in (("ticked as done", done), ("deleted by the user", gone), ("taken off before", off)) if x) or "none")
 
 
 def read(path):
@@ -263,17 +269,169 @@ def add_properties(day):
     return True
 
 
-def page_flag(name):
-    """The flag of a project page: y (needs you), g (moving) or w (waiting)."""
+def link_target(link):
+    return re.sub(r"^\[\[([^\]|#]+).*$", r"\1", link).split("/")[-1]
+
+
+def full_date(dd, mm, today):
+    """The newest dd-mm that isn't after today."""
+    for year in (today.year, today.year - 1):
+        try:
+            d = date(year, int(mm), int(dd))
+        except ValueError:
+            continue
+        if d <= today:
+            return d
+    return today
+
+
+def open_items(text, today):
+    """The checkbox lines of Open items.md."""
+    out = []
+    for m in re.finditer(r"^[-*] \[(.)\] (.+?)[ \t]*$", text, re.M):
+        since = re.search(r"\(since (\d\d)-(\d\d)\)", m[2])
+        body = re.sub(r"\s*\(since \d\d-\d\d\)", "", m[2]).strip()
+        title, sep, rest = body.partition(": ")
+        if not sep or (len(title) > 40 and "[[" not in title):
+            title, rest = "Open", body
+        out.append({"line": m[0], "id": m[2], "done": m[1] != " ", "title": title, "text": rest, "body": body,
+                    "page": link_target(title) if title.startswith("[[") else None,
+                    "since": full_date(since[1], since[2], today) if since else today})
+    return out
+
+
+def load_snapshot():
+    try:
+        return json.load(open(SNAPSHOT))
+    except Exception:
+        return {"items": [], "off": {}}
+
+
+def closed_items():
+    """What the user ticked and deleted since the last run, and what left the list in the last month."""
+    today, snap = logical_today(), load_snapshot()
+    now = open_items(read(OPEN_ITEMS), today)
+    here = {i["id"] for i in now}
+    done = [i["id"] for i in now if i["done"]]
+    edited = {(i["title"], i["since"]) for i in now}  # same item with other words: not deleted
+    was = open_items("\n".join(f"- [ ] {i}" for i in snap["items"]), today)
+    gone = [i["id"] for i in was if i["id"] not in here and (i["title"], i["since"]) not in edited] if read(OPEN_ITEMS) else []
+    off = [i for i, d in snap["off"].items() if (today - date.fromisoformat(d)).days <= 30]
+    return done, gone, off
+
+
+def last_work(item, today):
+    """The newest of: the day the item came up, the day its page last changed."""
+    days = [item["since"]]
+    m = re.match(r"\d{4}-\d\d-\d\d", page_property(item["page"], "updated") or "") if item["page"] else None
+    if m and date.fromisoformat(m[0]) <= today:
+        days.append(date.fromisoformat(m[0]))
+    return max(days)
+
+
+def write_brief(today, closed):
+    """The brief: what the model wrote for Yesterday, plus only the open items with a reason to come up today.
+    An item comes up when it is new, 3 days before its date and on the last two days, and once after a quiet week."""
+    path = os.path.join(VAULT, "Journals", f"{today}.md")
+    text = read(path)
+    old = section(text, "## Morning brief")
+    earlier = [os.path.basename(p)[:-3] for p in glob.glob(os.path.join(VAULT, "Journals", "????-??-??.md"))]
+    earlier = [d for d in earlier if d < str(today) and section(read(os.path.join(VAULT, "Journals", d + ".md")), "## Morning brief")]
+    last = date.fromisoformat(max(earlier)) if earlier else today - timedelta(days=1)
+    reached = lambda d: last < d <= today  # so a day the laptop was off doesn't skip anything
+    snap = {"asked": {}, "quiet_off": {}, "seen": {}, **load_snapshot()}
+
+    page, items = read(OPEN_ITEMS), []
+    dated = due_soon(str(today), OFF_DAYS)
+    for i in open_items(page, today):
+        quiet = last_work(i, today)
+        dates = [d for d in dated if i["page"] and link_target(d[2]) == i["page"]]
+        key = f"{i['title']} {i['since']}"
+        asked = date.fromisoformat(snap["asked"][key]) if key in snap["asked"] else None
+        if asked and quiet > asked:
+            asked = snap["asked"].pop(key) and None
+        if i["id"] in closed:
+            page = page.replace(i["line"] + "\n", "", 1)
+            snap["off"][i["id"]] = str(today)
+        elif not i["done"] and not dates and asked and (today - asked).days >= OFF_DAYS - QUIET_DAYS:  # never without asking first
+            page = page.replace(i["line"] + "\n", "", 1)
+            snap["off"][i["id"]] = str(today)
+            snap["quiet_off"][i["id"]] = str(today)
+        elif not i["done"]:
+            items.append((i, dates, not dates and (today - quiet).days >= QUIET_DAYS and asked in (None, today)))
+    if page != read(OPEN_ITEMS):
+        write(OPEN_ITEMS, page)
+
+    due, new, ask, shown = [], [], [], set()
+    near = lambda d: reached(d - timedelta(days=3)) or 0 <= (d - today).days <= 1
+    for i, dates, ask_now in items:
+        hit = next((d for d in dates if near(d[0])), None)
+        if hit:
+            snap["seen"].setdefault(f"{i['title']} {i['since']}", str(today - timedelta(days=1)))
+        if hit:
+            due.append((hit[0], f"\t- {i['body']} (due {hit[0]:%d-%m})"))
+            shown.update(dates)
+        elif snap["seen"].setdefault(f"{i['title']} {i['since']}", str(today)) == str(today):
+            new.append(f"\t- {i['body']} (since {i['since']:%d-%m})")
+        elif ask_now:
+            snap["asked"][f"{i['title']} {i['since']}"] = str(today)
+            ask.append(f"\t- {i['body']} (since {i['since']:%d-%m})")
+        shown.update(d for d in dates if hit)
+    for d in dated:
+        if d not in shown and near(d[0]) and not any(d in dates for _, dates, _ in items):
+            due.append((d[0], f"\t- {d[2] + ': ' if d[2] else ''}{d[1]} (due {d[0]:%d-%m})"))
+    off = [re.sub(r"\s*\(since [\d-]+\)", "", i) for i, d in snap["quiet_off"].items() if d == str(today)]
+
+    out = [l for l in old.splitlines() if l.startswith("- **Yesterday:**")][:1]
+    if due:
+        out += ["- **Due:**"] + [l for _, l in sorted(due)]
+    if new:
+        out += ["- **New:**"] + new
+    if ask:
+        out += ["- **Quiet for a week:** tick or delete on [[Open items]], or it comes off by itself in a week"] + ask
+    if off:
+        out.append(f"- **Taken off:** two quiet weeks: {'; '.join(off)}")
+    sync = os.environ.get("SYNC_INFO", "")
+    age = re.search(r"^(\d\d-\d\d), (\d+) days", sync)
+    monday = today - timedelta(days=today.weekday())
+    if sync and reached(monday) and (not age or int(age[2]) > 3):
+        out.append(f"- **Chat sync:** last run {age[1] if age else 'never'}. Run the chat-sync prompt in the app so phone and web chats reach the notes.")
+    rest = len(items) - len(new) - len(ask) - sum(1 for i, dates, _ in items if any(near(d[0]) for d in dates))
+    if rest:
+        out.append(f"- **Also open:** {rest} {'item' if rest == 1 else 'items'} with nothing new, on [[Open items]]")
+    # Anything the user typed in the section stays, under the brief.
+    label = re.compile(r"- \*\*(Yesterday|Due|New|Quiet for a week|Taken off|Chat sync|Also open|Left open|Stale|Suggested next):\*\*")
+    listed = re.compile(r"\s+(- .*\((since|due) \d\d-\d\d\)|\d\. .*)$")
+    notes = [l for l in old.splitlines() if l.strip() and not label.match(l) and not listed.match(l)]
+    body = "\n".join(out + notes)
+    if body != old:
+        write(path, re.sub(r"^## Morning brief[ \t]*\n.*?(?=^#{1,2} |\Z)", lambda m: f"## Morning brief\n{body}\n\n", text, count=1, flags=re.S | re.M))
+
+    left = open_items(read(OPEN_ITEMS), today)
+    snap["items"] = [i["id"] for i in left]
+    snap["seen"] = {k: d for k, d in snap["seen"].items() if k in {f"{i['title']} {i['since']}" for i in left}}
+    for key in ("off", "quiet_off", "asked"):
+        snap[key] = {i: d for i, d in snap[key].items() if (today - date.fromisoformat(d)).days <= 30}
+    write(SNAPSHOT, json.dumps(snap, ensure_ascii=False, indent=1))
+
+
+def page_property(name, key):
+    """A frontmatter value of a page under Projects/."""
     for p in glob.glob(os.path.join(VAULT, "Projects", "**", glob.escape(name) + ".md"), recursive=True):
-        m = re.search(r"^flag:\s*(.+)$", read(p).split("\n---", 1)[0], re.M)
+        m = re.search(rf"^{key}:\s*(.+)$", read(p).split("\n---", 1)[0], re.M)
         if m:
-            return {"needs you": "y", "moving": "g"}.get(m[1].strip().strip('"'), "w")
+            return m[1].strip().strip('"')
     return None
 
 
-def due_soon(today):
-    """Deadlines.md lines with one exact date in the next 7 days: (date, text, page)."""
+def page_flag(name):
+    """The flag of a project page: y (needs you), g (moving) or w (waiting)."""
+    flag = page_property(name, "flag")
+    return flag and {"needs you": "y", "moving": "g"}.get(flag, "w")
+
+
+def due_soon(today, days=7):
+    """Deadlines.md lines with one exact date in the next days: (date, text, page)."""
     now, out = date.fromisoformat(today), []
     for line in read(os.path.join(VAULT, "Deadlines.md")).splitlines():
         m = re.match(r"- \*\*(?:Before )?(\d\d)-(\d\d)(?:-(\d{4}))?\*\* (.+)$", line)
@@ -284,7 +442,7 @@ def due_soon(today):
                 day = date(year, int(m[2]), int(m[1]))
             except ValueError:
                 continue
-            if 0 <= (day - now).days <= 7:
+            if 0 <= (day - now).days <= days:
                 text, _, page = m[4].partition(" → ")
                 out.append((day, text.replace("#verify", "").strip(), page.strip()))
                 break
@@ -292,50 +450,52 @@ def due_soon(today):
 
 
 def strips(today):
-    """Today.md: the brief's open items as strips for Home. The brief itself stays in the journal."""
+    """Today.md: the open items as strips for Home. The brief itself stays in the journal."""
     today = str(today)
     brief = section(read(os.path.join(VAULT, "Journals", f"{today}.md")), "## Morning brief")
-    target = lambda link: re.sub(r"^\[\[([^\]|#]+).*$", r"\1", link).split("/")[-1]
     short = lambda d: f"{d.day} {d:%b}"
     when = lambda d: "due " + short(d)  # never "today": Home may still show this file tomorrow
     cap = lambda s: s if re.match(r"\S*\d", s) else s[:1].upper() + s[1:]  # leaves names like t4bor alone
     strip = lambda title, colour, label, text: f'- **{title}** <span class="tag {colour}">{label}</span> <span class="txt">{cap(text)}</span>'
     due, used, out, notes = due_soon(today), set(), [], []
-    for item in re.findall(r"^\t- (.+)$", brief.partition("**Left open:**")[2].partition("\n- **")[0], re.M):
-        since = re.search(r"\s*\(since (\d\d)-(\d\d)\)", item)
-        item = re.sub(r"\s*\(since \d\d-\d\d\)", "", item).strip()
-        title, sep, text = item.partition(": ")
-        if not sep or (len(title) > 40 and "[[" not in title):
-            title, text = "Open", item
-        page = target(title) if title.startswith("[[") else None
-        dated = [d for d in due if page and target(d[2]) == page]
-        used.update(d for d in dated)
-        if dated:
-            out.append(strip(title, "y", when(dated[0][0]), text))
-        else:
-            label = "open"
-            if since:
-                label = f"since {int(since[1])} {date(2000, int(since[2]), 1):%b}"
-            out.append(strip(title, page and page_flag(page) or "y", label, text))
+    for i in open_items(read(OPEN_ITEMS), date.fromisoformat(today)):
+        if i["done"]:
+            continue
+        dated = [d for d in due if i["page"] and link_target(d[2]) == i["page"]]
+        used.update(dated)
+        label = when(dated[0][0]) if dated else "since " + short(i["since"])
+        out.append(strip(i["title"], "y" if dated else i["page"] and page_flag(i["page"]) or "y", label, i["text"]))
     for d in due:
         if d not in used:
             out.append(strip(d[2] or "Deadline", "y", when(d[0]), d[1]))
-    for key, title in (("Stale", "Keep or drop?"), ("Chat sync", "Chat sync")):
-        m = re.search(rf"^- \*\*{key}:\*\* (.+)$", brief, re.M)
-        if m:
-            text = re.sub(r"^still want these\?[^:]*: ", "", m[1])
-            out.append(strip(f"[[{today}|{title}]]", "y", "answer" if key == "Stale" else "to do", text))
+    m = re.search(r"^- \*\*Chat sync:\*\* (.+)$", brief, re.M)
+    if m:
+        out.append(strip(f"[[{today}|Chat sync]]", "y", "to do", m[1]))
     m = re.search(r"^- \*\*Yesterday:\*\* (.+)$", brief, re.M)
     if m:
         notes.append(f"Yesterday: {m[1]}")
-    notes.append(f"[[{today}|Open the full brief, {short(date.fromisoformat(today))}]]")
+    notes.append(f"[[Open items|Tick items off]] · [[{today}|Brief, {short(date.fromisoformat(today))}]]")
     return "---\ncssclasses: [brief]\n---\n" + "\n".join(out) + "\n\n" + "\n\n".join(notes) + "\n"
+
+
+def redraw_today():
+    """Today.md from the newest brief and the open items."""
+    briefs = [p for p in glob.glob(os.path.join(VAULT, "Journals", "????-??-??.md")) if section(read(p), "## Morning brief")]
+    if briefs:
+        note = strips(max(os.path.basename(p)[:-3] for p in briefs))
+        if read(os.path.join(VAULT, "Today.md")) != note:
+            write(os.path.join(VAULT, "Today.md"), note)
 
 
 def finish(backup=None):
     """Exit 1 when a day wasn't written; that day and later ones stay in the queue."""
-    problems = []
+    problems, closed = [], set()
     if backup:
+        with tarfile.open(backup) as tar:  # the list as the user left it before the run
+            before = next((tar.extractfile(m).read().decode("utf-8", "replace") for m in tar if m.name == "Reference/Open items.md"), None)
+        if before is not None:
+            was = open_items(before, logical_today())
+            closed = {i["id"] for i in was if i["done"]} | (set(load_snapshot()["items"]) - {i["id"] for i in was})
         with tarfile.open(backup) as tar:
             for m in tar:
                 if m.isfile() and m.name.startswith("Journals/") and m.name.endswith(".md"):
@@ -354,12 +514,11 @@ def finish(backup=None):
     today = logical_today()
     if section(read(os.path.join(VAULT, "Journals", f"{today}.md")), "## Morning brief"):
         try:
-            note = strips(today)
-        except Exception as err:  # Home still gets the plain brief
-            problems.append(f"Today strips failed: {err!r}")
-            note = f"---\ncssclasses: [brief]\n---\n![[{today}#Morning brief]]\n"
-        if read(os.path.join(VAULT, "Today.md")) != note:
-            write(os.path.join(VAULT, "Today.md"), note)
+            if backup:
+                write_brief(today, closed)
+            redraw_today()
+        except Exception as err:
+            problems.append(f"the brief's open items failed: {err!r}")
     else:
         missing.append("brief")
         problems.append("today's brief is missing")
@@ -368,4 +527,4 @@ def finish(backup=None):
 
 
 if __name__ == "__main__":
-    {"prepare": prepare, "context": context, "finish": finish}[sys.argv[1]](*sys.argv[2:])
+    {"prepare": prepare, "context": context, "finish": finish, "today": redraw_today}[sys.argv[1]](*sys.argv[2:])
