@@ -1,0 +1,9 @@
+app.zen_browser.zen
+com.modrinth.ModrinthApp
+com.obsproject.Studio
+io.github.electronstudio.WeylusCommunityEdition
+md.obsidian.Obsidian
+org.gnome.NetworkDisplays
+org.kde.kdenlive
+org.localsend.localsend_app
+org.upscayl.Upscayl

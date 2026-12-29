@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=dopeIPTV
+Comment=IPTV player — live TV, EPG, timeshift, catch-up, recordings and multiview
+Exec=/home/Omar/Applications/dopeIPTV-1.2.17-x86_64.AppImage
+TryExec=/home/Omar/Applications/dopeIPTV-1.2.17-x86_64.AppImage
+Icon=dopeiptv
+Type=Application
+Categories=AudioVideo;Video;TV;
+Keywords=tv;live;streams;playlist;m3u;xtream;epg;iptv;
+Terminal=false
+StartupWMClass=dopeiptv

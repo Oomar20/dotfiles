@@ -1,0 +1,484 @@
+#!/usr/bin/env python3
+"""Sorts what the tracker recorded into categories, for the journals and Home in Obsidian.
+
+  timelog update            write finished days into the journals and redraw Reference/Time.md
+  timelog report [DAY]      totals for a day (default today), what each is made of, and what is unsorted
+  timelog check             is it recording, and were there gaps today
+
+Rules: rules.toml, next to this file. A day runs 05:00 to 05:00, like the journal job.
+Only category totals go into the vault, never window titles or addresses.
+"""
+import fcntl, fnmatch, glob, html, json, os, re, socket, subprocess, sys, time, tomllib, urllib.parse, urllib.request
+from collections import Counter, defaultdict
+from datetime import date, datetime, timedelta
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+API = os.environ.get("TIMELOG_API", "http://127.0.0.1:5600/api/0")
+HOME = os.path.expanduser("~")
+JOB_LOCK = os.path.join(HOME, ".local/share/claude-journal/.lock")
+DAY_START = 5
+REDO_DAYS = 30
+
+with open(os.environ.get("TIMELOG_RULES") or os.path.join(HERE, "rules.toml"), "rb") as f:
+    R = tomllib.load(f)
+VAULT = os.path.expanduser(os.environ.get("TIMELOG_VAULT") or R["vault"])
+START = date.fromisoformat(R["start"])
+CATS = R["categories"]
+
+
+# ---------- reading what was recorded
+
+def get(path, **q):
+    with urllib.request.urlopen(f"{API}/{path}" + ("?" + urllib.parse.urlencode(q) if q else ""), timeout=20) as r:
+        return json.load(r)
+
+
+def events(bucket, a, b):
+    """(start, end, data) in seconds, cut to a..b, oldest first."""
+    iso = lambda t: datetime.fromtimestamp(t).astimezone().isoformat()
+    out = []
+    for e in get(f"buckets/{bucket}/events", start=iso(a), end=iso(b), limit=-1):
+        s = datetime.fromisoformat(e["timestamp"].replace("Z", "+00:00")).timestamp()
+        s, t = max(s, a), min(s + e["duration"], b)
+        if t > s:
+            out.append((s, t, e["data"]))
+    return sorted(out, key=lambda e: e[:2])
+
+
+def minus(spans, cuts):
+    for a, b in cuts:
+        spans = [p for s, e in spans for p in ((s, min(e, a)), (max(s, b), e)) if p[1] > p[0]]
+    return spans
+
+
+def matches(name, patterns):
+    return any(fnmatch.fnmatchcase(name.lower(), p.lower()) for p in patterns)
+
+
+def has_words(text, table):
+    for cat, words in table.items():
+        for w in words:
+            if re.search(rf"(?<!\w){re.escape(w)}(?!\w)", text, re.I):
+                return cat
+
+
+# ---------- Claude sessions: window title -> session -> folder
+
+def scan_sessions():
+    """Titles, folder and touched folders of every session, kept in a cache by file size and time."""
+    cache_path = os.path.join(HERE, "sessions.json")
+    try:
+        with open(cache_path) as f:
+            old = json.load(f)
+    except (OSError, ValueError):
+        old = {}
+    new = {}
+    for p in glob.glob(os.path.join(HOME, ".claude/projects/*/*.jsonl")):
+        if "-tmp-" in p or "scratchpad" in p:
+            continue
+        st = os.stat(p)
+        stamp = f"{st.st_size}-{int(st.st_mtime)}"
+        if old.get(p, {}).get("stamp") == stamp:
+            new[p] = old[p]
+            continue
+        titles, cwd, touched, first, last = [], None, Counter(), None, None
+        with open(p, encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                if '-title"' not in line and '"cwd"' not in line:
+                    continue
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                if d.get("type") in ("custom-title", "ai-title"):
+                    name = d.get("customTitle") or d.get("aiTitle")
+                    if name and name not in titles:
+                        titles.append(name)
+                    continue
+                cwd = cwd or d.get("cwd")
+                if d.get("timestamp"):
+                    first, last = first or d["timestamp"], d["timestamp"]
+                content = (d.get("message") or {}).get("content")
+                for b in content if isinstance(content, list) else []:
+                    if isinstance(b, dict) and b.get("type") == "tool_use":
+                        text = json.dumps(b.get("input"), ensure_ascii=False).replace(HOME + "/", "~/")
+                        touched.update({c for c in (touched_folder(m) for m in re.findall(r"~/[^\"'`;|&<>\\]+", text)) if c})
+        iso = lambda t: datetime.fromisoformat(t.replace("Z", "+00:00")).timestamp() if t else 0
+        new[p] = {"stamp": stamp, "titles": titles, "cwd": cwd, "touched": dict(touched), "first": iso(first), "last": iso(last)}
+    tmp = cache_path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(new, f)
+    os.replace(tmp, cache_path)
+    return with_app_titles(new)
+
+
+def with_app_titles(sessions):
+    """Adds the titles the Claude app shows in its window. It keeps them apart from the session logs."""
+    by_id = {os.path.basename(p)[:-6]: s for p, s in sessions.items()}
+    for p in glob.glob(os.path.join(HOME, ".config/Claude/claude-code-sessions/**/*.json"), recursive=True):
+        try:
+            with open(p, encoding="utf-8") as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(d, dict) or not d.get("title"):
+            continue
+        s = by_id.get(d.get("cliSessionId"))
+        if s is None:
+            ms = lambda k: d[k] / 1000 if isinstance(d.get(k), (int, float)) else 0
+            s = sessions[p] = {"titles": [], "cwd": d.get("originCwd") or d.get("cwd"), "touched": {}, "first": ms("createdAt"), "last": ms("lastActivityAt")}
+        if d["title"] not in s["titles"]:
+            s["titles"].append(d["title"])
+    return sessions
+
+
+def touched_folder(path):
+    """The ~/Code/<name> (or vault, config...) a path is in; names may hold spaces, so real folders are matched."""
+    for name in code_folders():
+        if path == f"~/Code/{name}" or path.startswith(f"~/Code/{name}/") or path.startswith(f"~/Code/{name} "):
+            return f"~/Code/{name}"
+    m = re.match(r"~/(Obsidian|\.config/[\w.-]+|\.local/(?:share|bin)/[\w.-]+|Claude/design-workflow/[\w-]+|Claude/cv)", path)
+    return m and m[0]
+
+
+_code = None
+def code_folders():
+    global _code
+    if _code is None:
+        root = os.path.join(HOME, "Code")
+        _code = sorted((n for n in os.listdir(root) if os.path.isdir(os.path.join(root, n))), key=len, reverse=True)
+    return _code
+
+
+def folder_category(path):
+    """The most exact [folders] rule for a path, or None."""
+    path = path.replace(HOME, "~", 1) if path.startswith(HOME) else path
+    best = None
+    for pat, cat in R["folders"].items():
+        if fnmatch.fnmatchcase(path, pat) or fnmatch.fnmatchcase(path, pat.rstrip("*").rstrip("/") + "/*"):
+            if best is None or len(pat.rstrip("*")) > best[0]:
+                best = (len(pat.rstrip("*")), cat)
+    return best and best[1]
+
+
+def is_mixed(cwd):
+    p = cwd.replace(HOME, "~", 1)
+    return any(p == m or (m != "~" and p.startswith(m + "/") and folder_category(p) in (None, "setup")) for m in R["mixed"]["folders"])
+
+
+def session_category(s, title):
+    cwd = s["cwd"] or HOME
+    if not is_mixed(cwd):
+        cat = folder_category(cwd)
+        if cat:
+            return cat
+    code = Counter()
+    for folder, n in s["touched"].items():
+        cat = folder_category(folder)
+        if cat:
+            code[cat] += n
+    if code:
+        cat, n = code.most_common(1)[0]
+        # a session that only looked at a config or two is not about it: ask the title first
+        if n >= 5 and n / sum(code.values()) >= 0.6:
+            return cat
+    return has_words(title, R["claude_words"]) or (code and code.most_common(1)[0][1] >= 3 and code.most_common(1)[0][0]) or None
+
+
+class Claude:
+    def __init__(self):
+        self.by_title = defaultdict(list)
+        for s in scan_sessions().values():
+            for t in s["titles"]:
+                self.by_title[t].append(s)
+
+    def category(self, title, when):
+        found = self.by_title.get(title)
+        if found:
+            # same title twice: the session that was active closest to this moment
+            s = min(found, key=lambda s: max(s["first"] - when, when - s["last"], 0))
+            return session_category(s, title)
+        return has_words(title, R["words"]) or has_words(title, R["claude_words"])
+
+
+# ---------- sorting one stretch of time
+
+_masters = None
+def masters_sites():
+    """Sites linked from the Master's 2027 pages count as Master's (after every rule above them)."""
+    global _masters
+    if _masters is None:
+        _masters = set()
+        for p in glob.glob(os.path.join(glob.escape(os.path.join(VAULT, R["masters_pages"])), "**", "*.md"), recursive=True):
+            with open(p, encoding="utf-8", errors="ignore") as f:
+                _masters.update(h.lower().removeprefix("www.") for h in re.findall(r"https?://([\w.-]+\.\w+)", f.read()))
+    return _masters
+
+
+def site_category(url):
+    u = urllib.parse.urlsplit(url)
+    host, where = (u.hostname or "").lower().removeprefix("www."), None
+    full, best = host + u.path, (0, None)
+    for cat, sites in R["sites"].items():
+        for s in sites:
+            h, _, path = s.partition("/")
+            if (host == h or host.endswith("." + h)) and full[full.index(h):].startswith(s) and len(s) > best[0]:
+                best = (len(s), cat)
+    if best[1]:
+        return best[1]
+    if any(host == h or host.endswith("." + h) for h in masters_sites()):
+        return "masters"
+    return None
+
+
+def classify(app, title, url, when, claude):
+    """(category or None, what it was) for one stretch."""
+    if matches(app, R["claude_app"]["apps"]):
+        t = re.sub(r"\s+[—–-]\s+Claude$", "", title)
+        return claude.category(t, when), f"Claude: {t}"
+    if matches(app, R["browsers"]["apps"]):
+        t = re.sub(r"\s+[—–-]\s+(Zen Browser|Mozilla Firefox|Google Chrome|Chromium)$", "", title)
+        if url:
+            host = (urllib.parse.urlsplit(url).hostname or "").removeprefix("www.")
+            if not re.match(r"https?:", url):
+                return "browsing", "browser page"
+            if any(host == s or host.endswith("." + s) for s in R["claude_app"]["sites"]):
+                return claude.category(re.sub(r"\s+[—–-]\s+Claude$", "", t), when), f"Claude: {t}"
+            return has_words(t, R["words"]) or site_category(url), host
+        cat = has_words(t, R["words"])
+        if not cat:
+            ends = [(len(e), c) for c, es in R["title_endings"].items() for e in es if fnmatch.fnmatchcase(t.lower(), "*" + e.lower())]
+            cat = max(ends)[1] if ends else None
+        if not cat and t.endswith(" - Claude"):
+            cat = claude.category(t[:-9], when)
+        return cat, f"page: {t}"
+    if matches(app, R["titled_by_folder"]["apps"]):
+        for name in code_folders():
+            if len(name) > 3 and re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", title, re.I):
+                return folder_category(f"~/Code/{name}"), f"{app}: {name}"
+    for cat, apps in R["apps"].items():
+        if matches(app, apps):
+            by_word = has_words(title, R["words"]) if cat == "setup" else None
+            return by_word or cat, app
+    return None, f"{app}: {title}"
+
+
+# ---------- one day
+
+def bounds(day):
+    a = datetime(day.year, day.month, day.day, DAY_START)
+    n = day + timedelta(days=1)
+    return a.timestamp(), datetime(n.year, n.month, n.day, DAY_START).timestamp()
+
+
+def buckets():
+    out = defaultdict(list)
+    for name, b in get("buckets/").items():
+        out[b["type"]].append(name)
+    return out
+
+
+def day_segments(day, found):
+    """[(seconds, app, title, url, start)] while someone was at the computer."""
+    a, b = bounds(day)
+    windows = [e for n in found["currentwindow"] for e in events(n, a, b)]
+    web = sorted((e for n in found["web.tab.current"] for e in events(n, a, b)), key=lambda e: e[0])
+    away = [(s, t) for n in found["afkstatus"] for s, t, d in events(n, a, b) if d.get("status") == "afk"]
+    out, last = [], 0
+    for s, t, d in sorted(windows, key=lambda e: e[0]):
+        s = max(s, last)  # never count a second twice
+        if t <= s:
+            continue
+        last = t
+        app, title = d.get("app") or "", d.get("title") or ""
+        if not app:
+            continue
+        rest = [(s, t)]
+        if matches(app, R["browsers"]["apps"]):
+            pages = [(max(s, x), min(t, y), w) for x, y, w in web if x < t and y > s]
+            upto = s
+            for x, y, w in pages:
+                x = max(x, upto)
+                if y <= x:
+                    continue
+                upto = y
+                rest = minus(rest, [(x, y)])
+                url = w.get("url") or ""
+                watching = w.get("audible") and site_category(url) == "video"  # a video needs no keys or mouse
+                for p, q in [(x, y)] if watching else minus([(x, y)], away):
+                    out.append((q - p, app, w.get("title") or title, url, p))
+        for p, q in minus(rest, away):
+            out.append((q - p, app, title, None, p))
+    return out
+
+
+def sort_day(day, found, claude):
+    """({category: seconds}, {category: Counter of what it was})"""
+    total, detail, unknown = Counter(), defaultdict(Counter), Counter()
+    for sec, app, title, url, when in day_segments(day, found):
+        cat, what = classify(app, title, url, when, claude)
+        if cat:
+            total[cat] += sec
+            detail[cat][what] += sec
+        else:
+            unknown[what, bool(url) or what.startswith("page:")] += sec
+    for (what, is_page), sec in unknown.items():
+        cat = "browsing" if is_page and sec < R["small_site_minutes"] * 60 else "unsorted"
+        total[cat] += sec
+        detail[cat][what] += sec
+    return total, detail
+
+
+# ---------- writing
+
+def write(path, text):
+    tmp = os.path.join(os.path.dirname(path), f".{os.path.basename(path)}.tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def with_times(text, total):
+    """The note with its time_ properties replaced; everything else stays as it is."""
+    m = re.match(r"---\n(.*?)\n---\n", text, flags=re.S)
+    lines = [l for l in m[1].split("\n") if not l.startswith("time_")] if m else ["tags: [journal]"]
+    lines += [f"time_{c}: {round(total[c] / 3600, 1)}" for c in CATS if round(total[c] / 3600, 1)]
+    return "---\n" + "\n".join(lines) + "\n---\n" + (text[m.end():] if m else text)
+
+
+def write_journals(days):
+    """Finished days only. Waits its turn: the morning job edits the same files."""
+    try:
+        lock = open(JOB_LOCK, "a")
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return
+    except FileNotFoundError:
+        lock = None
+    try:
+        for day, total in days.items():
+            path = os.path.join(VAULT, "Journals", f"{day}.md")
+            if not os.path.exists(path) or sum(total.values()) < 180:
+                continue
+            with open(path, encoding="utf-8") as f:
+                old = f.read()
+            new = with_times(old, total)
+            if new != old:
+                write(path, new)
+    finally:
+        if lock:
+            lock.close()
+
+
+def amount(sec):
+    return f"{round(sec / 60)} min" if sec < 3570 else f"{sec / 3600:.1f} h"
+
+
+def bars(name, total):
+    rows = sorted((c for c in total if total[c] >= 30), key=lambda c: (c == "unsorted", -total[c], list(CATS).index(c)))
+    top = max((total[c] for c in rows), default=1)
+    out = [f'<div class="tl-part"><div class="tl-head"><span>{name}</span><b>{amount(sum(total.values()))}</b></div>']
+    for c in rows:
+        out.append(f'<div class="tl-row{" none" if c == "unsorted" else ""}"><span class="tl-name">{html.escape(CATS[c])}</span>'
+                   f'<span class="tl-track"><i style="width:{max(total[c] / top * 100, 0.6):.1f}%"></i></span><span class="tl-val">{amount(total[c])}</span></div>')
+    if not rows:
+        out.append('<div class="tl-empty">Nothing recorded yet</div>')
+    return "".join(out) + "</div>"
+
+
+def panel(today, by_day):
+    week = Counter()
+    first = max(START, today - timedelta(days=6))
+    for d, t in by_day.items():
+        if first <= d <= today:
+            week.update(t)
+    label = "Last 7 days" if first > START or today - START >= timedelta(days=6) else f"Since {START.day} {START:%b}"
+    day = f"{today:%A} {today.day} {today:%b}"  # never "today": the phone may show this file tomorrow
+    return f'---\ncssclasses: [timelog]\n---\n<div class="tl"><div class="tl-title">Time on this laptop</div>{bars(day, by_day.get(today, Counter()))}{bars(label, week)}</div>\n'
+
+
+def logical_today():
+    return (datetime.now() - timedelta(hours=DAY_START)).date()
+
+
+def update():
+    watch()
+    found, claude, today = buckets(), Claude(), logical_today()
+    first = max(START, today - timedelta(days=REDO_DAYS))
+    by_day = {d: sort_day(d, found, claude)[0] for d in (first + timedelta(days=i) for i in range((today - first).days + 1))}
+    path = os.path.join(VAULT, "Reference", "Time.md")
+    new = panel(today, by_day)
+    if not os.path.exists(path) or open(path, encoding="utf-8").read() != new:
+        write(path, new)
+    write_journals({d: t for d, t in by_day.items() if d < today})
+
+
+# ---------- is it still recording
+
+def last_seen():
+    b = f"aw-watcher-window_{socket.gethostname()}"
+    e = get(f"buckets/{b}/events", limit=1)
+    return time.time() - (datetime.fromisoformat(e[0]["timestamp"].replace("Z", "+00:00")).timestamp() + e[0]["duration"]) if e else 1e9
+
+
+def focused():
+    try:
+        return bool(json.loads(subprocess.run(["hyprctl", "activewindow", "-j"], capture_output=True, text=True, timeout=5).stdout).get("class"))
+    except Exception:
+        return False
+
+
+def watch():
+    """Restart the tracker when a window is open but nothing was recorded for 5 minutes, and say so."""
+    def silent():
+        try:
+            return last_seen() > 300
+        except OSError:
+            return True
+    if not focused() or not silent():
+        return
+    time.sleep(30)  # just woke from sleep, or just logged in
+    if not silent():
+        return
+    print("no recording for 5 minutes, restarting the tracker")
+    subprocess.run(["systemctl", "--user", "restart", "awatcher.service"], timeout=60)
+    time.sleep(20)
+    if silent():
+        subprocess.run(["notify-send", "-a", "Time tracker", "Time tracker", "It stopped recording and a restart did not help. Run: timelog check"])
+
+
+def report(day=None):
+    day = date.fromisoformat(day) if day else logical_today()
+    total, detail = sort_day(day, buckets(), Claude())
+    whole = sum(total.values()) or 1
+    print(f"{day}  {amount(sum(total.values()))}")
+    for c, sec in sorted(total.items(), key=lambda x: -x[1]):
+        print(f"\n{CATS[c]:<16} {amount(sec):>8}  {sec / whole:4.0%}")
+        for what, s in detail[c].most_common(12 if c == "unsorted" else 5):
+            print(f"    {amount(s):>8}  {what[:90]}")
+
+
+def check():
+    found, day = buckets(), logical_today()
+    print(f"last recorded {last_seen():.0f} s ago")
+    print("browser add-on:", ", ".join(found["web.tab.current"]) or "not connected")
+    a, b = bounds(day)
+    win = sorted(e[:2] for n in found["currentwindow"] for e in events(n, a, b))
+    away = [e[:2] for n in found["afkstatus"] for e in events(n, a, b) if e[2].get("status") == "afk"]
+    at, gaps = (win[0][1] if win else 0), []
+    for s, t in win:
+        gaps += [g for g in minus([(at, s)], away) if g[1] - g[0] > 60] if s > at else []
+        at = max(at, t)
+    for s, t in gaps:
+        print(f"gap {datetime.fromtimestamp(s):%H:%M} to {datetime.fromtimestamp(t):%H:%M} (asleep, off, or an empty desktop)")
+    print(f"{len(gaps)} gaps over a minute today")
+
+
+if __name__ == "__main__":
+    cmd = {"update": update, "report": report, "check": check}.get(sys.argv[1] if len(sys.argv) > 1 else "")
+    if not cmd:
+        sys.exit(__doc__)
+    try:
+        cmd(*sys.argv[2:])
+    except urllib.error.URLError as e:
+        sys.exit(f"the tracker is not answering ({e.reason}). Try: systemctl --user restart awatcher")

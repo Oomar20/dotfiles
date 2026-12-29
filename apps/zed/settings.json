@@ -1,0 +1,66 @@
+{
+  "cli_default_open_behavior": "existing_window",
+  "telemetry": {
+    "diagnostics": true,
+    "metrics": true,
+    "anthropic_retention": false
+  },
+  "agent_servers": {
+    "codex-acp": {
+      "type": "registry"
+    }
+  },
+  "outline_panel": {
+    "dock": "left",
+  },
+  "collaboration_panel": {
+    "dock": "left",
+  },
+  "agent": {
+    "default_profile": "write",
+    "default_model": {
+      "provider": "openai-subscribed",
+      "model": "gpt-5.4",
+      "enable_thinking": true,
+      "effort": "high"
+    },
+    "dock": "right",
+    "favorite_models": [],
+    "model_parameters": [],
+  },
+  "git_panel": {
+    "dock": "left",
+  },
+  "project_panel": {
+    "dock": "right",
+  },
+  "cursor_blink": true,
+  "buffer_line_height": "comfortable",
+  "buffer_font_weight": 400.0,
+  "buffer_font_family": ".ZedMono",
+  "icon_theme": {
+    "mode": "dark",
+    "light": "Material Icon Theme",
+    "dark": "Symbols Icon Theme",
+  },
+  "vim_mode": false,
+  "ui_font_size": 19.0,
+  "buffer_font_size": 19.0,
+  "show_edit_predictions": false,
+  "theme": {
+    "mode": "dark",
+    "light": "Carbonfox - opaque",
+    "dark": "Lumin Blur",
+  },
+  "file_types": {
+    "Git Config": [
+      "gitconfig",
+      "git/config",
+      ".git/config",
+      ".config/git/config",
+    ],
+    "TOML": ["toml"],
+    "JSON": ["json", "jsonc"],
+    "YAML": ["yml", "yaml"],
+  },
+}

@@ -1,0 +1,12 @@
+#!/bin/sh
+# Launch a command tagged with the workspace it was launched from.
+# hypr-launch-ws-daemon uses these tags to move the app's first windows back
+# to this workspace, even if you switched workspaces while it was starting.
+HYPR_LAUNCH_WS=$(hyprctl activeworkspace -j | jq -r .id)
+HYPR_LAUNCH_TIME=$(date +%s)
+export HYPR_LAUNCH_WS HYPR_LAUNCH_TIME
+# Also note the launch in a file: an app that is already running (Steam in the
+# tray) opens the window from its old process, which never sees these tags.
+(umask 077; printf '%s\t%s\t%s\n' "$HYPR_LAUNCH_TIME" "$HYPR_LAUNCH_WS" "$(printf '%s ' "$@" | tr '\n\t' '  ')" \
+    >> "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hypr-launch-$HYPRLAND_INSTANCE_SIGNATURE.log") 2>/dev/null
+exec "$@"

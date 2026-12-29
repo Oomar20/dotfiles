@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Run once by the Island Hyprland config at startup.
+state="${XDG_STATE_HOME:-$HOME/.local/state}/island"
+mkdir -p "$state"
+exec >>"$state/autostart.log" 2>&1
+echo "== $(date -Is) start (nested=${ISLAND_NESTED:-0})"
+
+if [ "${ISLAND_NESTED:-0}" != 1 ]; then
+    # Real login session: the same session-wide setup as the main profile.
+    dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP=Hyprland HYPRLAND_INSTANCE_SIGNATURE
+    systemctl --user start hyprpolkitagent
+    /usr/bin/gnome-keyring-daemon --start --components=secrets,ssh,pkcs11
+    "$HOME/.local/bin/hypr-launch-ws-daemon" &
+    systemctl --user start hyprland-session.target
+    systemctl --user start island-session.target
+    (sleep 3 && input-remapper-control --command autoload) &
+fi
+
+# Island owns notifications in real logins. mako is D-Bus activated, so stop
+# it if something woke it before the shell started.
+[ "${ISLAND_NESTED:-0}" != 1 ] && pkill -x mako
+
+# The shell. Quickshell hot-reloads QML on save; `islandctl restart` restarts it.
+"$HOME/.local/bin/islandctl" start

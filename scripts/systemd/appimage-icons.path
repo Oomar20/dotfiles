@@ -1,0 +1,9 @@
+[Unit]
+Description=Rerun appimage-icons when a launcher or an AppImage changes
+
+[Path]
+PathChanged=%h/.local/share/applications
+PathChanged=%h/Applications
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the Claude morning journal at 08:00 (or at first login if missed)
+
+[Timer]
+OnCalendar=*-*-* 08:00:00
+Persistent=true
+RandomizedDelaySec=2min
+
+[Install]
+WantedBy=timers.target

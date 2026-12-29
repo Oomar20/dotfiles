@@ -1,0 +1,391 @@
+#!/usr/bin/env python3
+"""Keep newly opened windows on the workspace their app was launched from.
+
+When a window opens, work out which launch it belongs to and which workspace
+was active at that moment, then move the window there. Launches are, in order:
+
+  1. handoff  hypr-launch was just run for an app that was already running
+              (Steam in the tray); the window comes from the old process.
+  2. game     started by Steam: the moment Play was pressed.
+  3. tag      HYPR_LAUNCH_WS / HYPR_LAUNCH_TIME from hypr-launch, found in the
+              window's process, its relatives or its systemd scope.
+  4. process  anything else (Lutris games, commands typed in a terminal):
+              the moment the window's process started.
+
+Needs misc.initial_workspace_tracking = 0. Hyprland's own tracking gives
+everything started from the Island shell the shell's workspace (1).
+"""
+import fcntl
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import time
+
+# The first window of a launch may take this long (updates, shader builds).
+FIRST_WINDOW = 900
+# Later windows follow the launch only this long after it, or after one of its
+# windows closed (updater or splash -> main window). After that they open
+# where you are.
+LATER_WINDOWS = 120
+
+runtime = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+sig = os.environ["HYPRLAND_INSTANCE_SIGNATURE"]
+sock_path = f"{runtime}/hypr/{sig}/.socket2.sock"
+launch_log = f"{runtime}/hypr-launch-{sig}.log"
+STEAM_LOG = os.path.expanduser("~/.steam/root/logs/console_log.txt")
+
+# Words in a launch command that don't identify the app.
+GENERIC = {"usr", "bin", "env", "run", "flatpak", "bash", "fish", "python3", "true", "gtk-launch"}
+
+
+# ---------- processes ----------
+
+def read_file(path, mode="rb"):
+    try:
+        with open(path, mode) as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def cmdline(pid):
+    return [a.decode(errors="replace") for a in (read_file(f"/proc/{pid}/cmdline") or b"").split(b"\0") if a]
+
+
+def read_tag(pid):
+    env = {}
+    for item in (read_file(f"/proc/{pid}/environ") or b"").split(b"\0"):
+        k, _, v = item.partition(b"=")
+        if k in (b"HYPR_LAUNCH_WS", b"HYPR_LAUNCH_TIME"):
+            env[k] = v
+    try:
+        return int(env[b"HYPR_LAUNCH_WS"]), int(env[b"HYPR_LAUNCH_TIME"])
+    except (KeyError, ValueError):
+        return None
+
+
+def stat_fields(pid):
+    data = read_file(f"/proc/{pid}/stat", "r")
+    return data.rsplit(")", 1)[1].split() if data else None
+
+
+def ppid_of(pid):
+    f = stat_fields(pid)
+    return int(f[1]) if f else 0
+
+
+def start_of(pid):
+    """Wall-clock start time of a process."""
+    f = stat_fields(pid)
+    if not f:
+        return None
+    age = time.clock_gettime(time.CLOCK_BOOTTIME) - int(f[19]) / os.sysconf("SC_CLK_TCK")
+    return time.time() - age
+
+
+def ancestors(pid):
+    p = ppid_of(pid)
+    while p > 1:
+        yield p
+        p = ppid_of(p)
+
+
+def relatives(pid):
+    """Where a launch tag may survive: self, ancestors, descendants, scope."""
+    yield pid
+    yield from ancestors(pid)
+    # descendants (Electron keeps the env in helpers like crashpad)
+    kids = {}
+    for d in os.listdir("/proc"):
+        if d.isdigit():
+            kids.setdefault(ppid_of(d), []).append(int(d))
+    stack = list(kids.get(pid, []))
+    while stack:
+        c = stack.pop()
+        yield c
+        stack.extend(kids.get(c, []))
+    # siblings in a per-app systemd scope (survives daemonizing)
+    cg = (read_file(f"/proc/{pid}/cgroup", "r") or "").strip().partition("::")[2]
+    if os.path.basename(cg).startswith("app-") and cg.endswith(".scope"):
+        for line in (read_file(f"/sys/fs/cgroup{cg}/cgroup.procs", "r") or "").split():
+            yield int(line)
+
+
+# ---------- workspace history ----------
+
+class History:
+    def __init__(self):
+        self.log = []  # (time, workspace id, name)
+        self.focus = []  # (time, class of the focused window)
+
+    def add(self, ws, name):
+        if ws > 0:
+            self.log.append((time.time(), ws, name))
+            del self.log[:-2000]
+
+    def at(self, when):
+        ws = None
+        for t, w, _ in self.log:
+            if t > when:
+                break
+            ws = w
+        return ws
+
+    def focused(self, cls):
+        self.focus.append((time.time(), cls))
+        del self.focus[:-2000]
+
+    def play_ws(self, begin, end):
+        """Workspace where Play was pressed, somewhere between begin and end.
+        You can switch workspaces within that second, so take the one where
+        Steam was last in front."""
+        until = end
+        for t, cls in reversed(self.focus):
+            if cls == "steam" and t <= end:
+                # Hyprland reports the new focus just before the new workspace
+                return self.at(until)
+            if t < begin:
+                break
+            until = min(until, t)
+        return self.at(end)
+
+    @property
+    def name(self):
+        return self.log[-1][2] if self.log else None
+
+
+history = History()
+
+
+# ---------- launches ----------
+
+class Launch:
+    def __init__(self, ws, when):
+        self.ws = ws
+        self.time = when
+        self.opened = False     # has shown a window already
+        self.last_close = 0.0
+
+    def accepts(self, now):
+        if not self.ws or self.ws < 1:
+            return False
+        if not self.opened:
+            return now - self.time <= FIRST_WINDOW
+        if now - self.time <= LATER_WINDOWS:
+            return True
+        return now - self.last_close <= LATER_WINDOWS and now - self.time <= FIRST_WINDOW * 2
+
+
+launches = {}   # key -> Launch
+windows = {}    # window address -> [keys]
+
+
+def launch(key, ws, when):
+    if key not in launches:
+        launches[key] = Launch(ws() if callable(ws) else ws, when)
+    return key
+
+
+def handoff_key(pid, cls):
+    started = start_of(pid)
+    if started is None:
+        return None
+    now = time.time()
+    ident = " ".join([cls, *cmdline(pid)[:1]]).lower()
+    for line in reversed((read_file(launch_log, "r") or "").splitlines()[-30:]):
+        try:
+            t, ws, cmd = line.split("\t", 2)
+            t, ws = int(t), int(ws)
+        except ValueError:
+            continue
+        if now - t > LATER_WINDOWS:
+            break
+        if started > t - 1:
+            continue  # not an already running app; its tag covers it
+        for word in cmd.split():
+            if word[0] in "-%@" or "://" in word:
+                continue
+            word = os.path.basename(word).lower()
+            if len(word) > 2 and word not in GENERIC and word in ident:
+                return launch(("handoff", t, word), ws, t)
+    return None
+
+
+def play_pressed(appid, started):
+    """When Steam began launching this game (it may update or build shaders
+    for minutes before the game's process exists)."""
+    try:
+        with open(STEAM_LOG, "rb") as f:
+            f.seek(max(0, os.fstat(f.fileno()).st_size - 400_000))
+            text = f.read().decode(errors="replace")
+    except OSError:
+        return started
+    first = {}
+    for stamp, action in re.findall(
+            rf"^\[([\d-]+ [\d:]+)\] GameAction \[AppID {appid}, ActionID (\d+)\] : LaunchApp", text, re.M):
+        when = time.mktime(time.strptime(stamp, "%Y-%m-%d %H:%M:%S"))
+        # action ids restart with Steam, so a long gap is a new launch
+        if action not in first or when - first[action][1] > 3600:
+            first[action] = [when, when]
+        first[action][1] = when
+    best = [a for a, last in first.values() if a <= started + 1 and started - last < 60]
+    return min(max(best), started) if best else started
+
+
+def game_key(pid):
+    for p in (pid, *ancestors(pid)):
+        args = cmdline(p)
+        if "SteamLaunch" not in args[:3]:
+            continue
+        appid = next((a[6:] for a in args if a.startswith("AppId=")), "")
+        started = start_of(p)
+        if appid.isdigit() and started:
+            def ws():
+                pressed = play_pressed(appid, started)
+                # log stamps are whole seconds
+                return history.play_ws(pressed, min(pressed + 0.99, started))
+            return launch(("game", p, int(started)), ws, started)
+    return None
+
+
+def tag_key(pid):
+    seen = set()
+    for p in relatives(pid):
+        if p not in seen:
+            seen.add(p)
+            tag = read_tag(p)
+            if tag:
+                return launch(("tag", *tag), *tag)
+    return None
+
+
+def process_key(pid):
+    root, started = pid, start_of(pid)
+    if started is None:
+        return None
+    # climb wrapper scripts, which start right before the app itself
+    for p in ancestors(pid):
+        s = start_of(p)
+        if s is None or started - s > 10:
+            break
+        root, started = p, s
+    return launch(("process", root, int(started)), lambda: history.at(started), started)
+
+
+def keys_for(pid, cls):
+    found = (handoff_key(pid, cls), game_key(pid), tag_key(pid), process_key(pid))
+    return [k for k in found if k]
+
+
+# ---------- Hyprland ----------
+
+def hyprctl(*args):
+    return subprocess.run(["hyprctl", *args], capture_output=True, text=True).stdout
+
+
+def clients():
+    try:
+        return json.loads(hyprctl("clients", "-j"))
+    except json.JSONDecodeError:
+        return []
+
+
+def on_open(addr, ws_name):
+    win = next((c for c in clients() if c["address"] == addr), None)
+    if not win or win["pid"] <= 0:
+        return
+    now = time.time()
+    keys = keys_for(win["pid"], win["class"])
+    key = next((k for k in keys if launches[k].accepts(now)), None)
+    windows[addr] = keys
+    for k in keys:
+        launches[k].opened = True
+    # Already somewhere other than the current workspace: a window rule or the
+    # app's parent window put it there, so leave it.
+    if not key or ws_name != history.name:
+        return
+    ws = launches[key].ws
+    if win["workspace"].get("id") == ws:
+        return
+    # Hyprland 0.55+ (Lua config): dispatch takes a Lua expression.
+    hyprctl("dispatch", f'hl.dsp.window.move({{ workspace = {ws}, '
+            f'window = "address:{addr}", follow = false }})')
+    print(f"{time.strftime('%F %T')} {win['class'] or win['title'] or addr}: "
+          f"workspace {ws_name} -> {ws} ({key[0]})", file=sys.stderr, flush=True)
+
+
+def on_close(addr):
+    for k in windows.pop(addr, []):
+        launches[k].last_close = time.time()
+    if len(launches) > 500:
+        live = {k for ks in windows.values() for k in ks}
+        cutoff = time.time() - FIRST_WINDOW * 2
+        for k in [k for k, l in launches.items() if k not in live and l.time < cutoff]:
+            del launches[k]
+
+
+def on_move(addr, ws):
+    # You moved the app by hand: its next windows follow it.
+    if ws > 0:
+        for k in windows.get(addr, []):
+            launches[k].ws = ws
+
+
+def handle(event, data):
+    if event == "workspacev2":
+        ws, name = data.split(",", 1)
+        history.add(int(ws), name)
+    elif event == "activewindow":
+        history.focused(data.partition(",")[0])
+    elif event == "focusedmonv2":
+        ws = json.loads(hyprctl("activeworkspace", "-j"))
+        history.add(ws["id"], ws["name"])
+    elif event == "openwindow":
+        addr, ws_name, _ = data.split(",", 2)
+        on_open("0x" + addr, ws_name)
+    elif event == "closewindow":
+        on_close("0x" + data)
+    elif event == "movewindowv2":
+        addr, ws, _ = data.split(",", 2)
+        on_move("0x" + addr, int(ws or 0))
+
+
+def main():
+    # Single instance per Hyprland session.
+    lock = open(f"{runtime}/hypr-launch-ws-daemon-{sig}.lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        sys.exit(0)
+
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.connect(sock_path)
+    ws = json.loads(hyprctl("activeworkspace", "-j"))
+    history.add(ws["id"], ws["name"])
+    history.focused(json.loads(hyprctl("activewindow", "-j") or "{}").get("class", ""))
+    for c in clients():  # apps already open count as launched
+        if c["pid"] > 0:
+            windows[c["address"]] = keys_for(c["pid"], c["class"])
+            for k in windows[c["address"]]:
+                launches[k].opened = True
+
+    buf = b""
+    while True:
+        chunk = s.recv(4096)
+        if not chunk:
+            return  # Hyprland exited
+        buf += chunk
+        *lines, buf = buf.split(b"\n")
+        for line in lines:
+            event, _, data = line.decode(errors="replace").partition(">>")
+            try:
+                handle(event, data)
+            except Exception as e:  # never die on one bad window
+                print(f"hypr-launch-ws-daemon: {event}: {e!r}", file=sys.stderr, flush=True)
+
+
+if __name__ == "__main__":
+    main()

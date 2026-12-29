@@ -1,0 +1,71 @@
+filters:
+  and:
+    - file.ext == "md"
+formulas:
+  heat: if(hours, html("<span class='heat h" + if(hours >= 5, "4", if(hours >= 3, "3", if(hours >= 1, "2", "1"))) + "'>" + hours.toString() + " h</span>"), "")
+  day: date(file.basename).format("ddd D MMM")
+  open: file.asLink(date(file.basename).format("ddd D MMM"))
+  month: date(file.basename).format("YYYY-MM")
+  time: if(hours, hours.toString() + " h", "")
+  edited: if((now() - file.mtime).days < 1, "today", (now() - file.mtime).days.floor().toString() + " days ago")
+properties:
+  formula.open:
+    displayName: Day
+  note.summary:
+    displayName: What happened
+  formula.time:
+    displayName: Claude time
+  file.name:
+    displayName: Page
+  file.folder:
+    displayName: Folder
+  formula.edited:
+    displayName: Edited
+views:
+  - type: table
+    name: All days
+    filters:
+      and:
+        - file.inFolder("Journals")
+    groupBy:
+      property: formula.month
+      direction: DESC
+    order:
+      - formula.open
+      - summary
+      - formula.time
+    sort:
+      - property: file.name
+        direction: DESC
+    rowHeight: medium
+    columnSize:
+      formula.open: 130
+      note.summary: 620
+  - type: list
+    name: Latest
+    filters:
+      and:
+        - file.inFolder("Journals")
+        - summary
+    order:
+      - formula.open
+      - summary
+      - formula.heat
+    sort:
+      - property: file.name
+        direction: DESC
+    limit: 5
+  - type: table
+    name: Recent pages
+    filters:
+      and:
+        - file.hasTag("claude")
+        - file.name != "Home"
+    order:
+      - file.name
+      - file.folder
+      - formula.edited
+    sort:
+      - property: file.mtime
+        direction: DESC
+    limit: 6

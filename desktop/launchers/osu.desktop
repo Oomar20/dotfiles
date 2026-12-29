@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=osu!
+Comment=Rhythm game
+Exec=/home/Omar/.local/bin/osu-discord-bridge
+Icon=osu
+Terminal=false
+Type=Application
+Categories=Game;

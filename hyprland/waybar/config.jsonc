@@ -1,0 +1,78 @@
+{
+  "layer": "top",
+  "position": "top",
+  "height": 38,
+  "spacing": 4,
+
+  "modules-left": ["clock", "custom/ytmusic-prev", "custom/ytmusic", "custom/ytmusic-next", "custom/ytmusic-shuffle", "custom/ytmusic-volume"],
+  "modules-center": ["hyprland/workspaces"],
+  "modules-right": ["cpu", "memory", "network", "pulseaudio"],
+
+  "cpu": {
+    "format": "CPU {usage}%",
+    "interval": 2
+  },
+
+  "memory": {
+    "format": "RAM {used:0.1f}G/{total:0.1f}G",
+    "interval": 5
+  },
+
+  "network": {
+    "format-wifi": "  {essid}",
+    "format-ethernet": "󰈀  Wired",
+    "format-disabled": "󰖪  Off",
+    "format-disconnected": "󰖪  Disconnected",
+    "tooltip-format-wifi": "{essid} ({signalStrength}%)",
+    "on-click": "env XDG_CURRENT_DESKTOP=GNOME gnome-control-center wifi"
+  },
+
+  "pulseaudio": {
+    "format": "Volume:  {volume}%",
+    "format-muted": "Volume: Muted",
+    "on-click": "pavucontrol"
+  },
+
+  "hyprland/workspaces": {
+    "active-only": false,
+    "persistent-workspaces": {
+      "*": [1, 2, 3, 4]
+    }
+  },
+
+  "custom/ytmusic-prev": {
+    "format": "",
+    "tooltip": false,
+    "on-click": "/home/Omar/.config/ytmusic/ytmusic-ctl.sh prev"
+  },
+
+  "custom/ytmusic": {
+    "exec": "/home/Omar/.config/ytmusic/ytmusic-status.sh --watch",
+    "return-type": "json",
+    "format": "{}",
+    "on-click": "/home/Omar/.config/ytmusic/ytmusic-ctl.sh play-pause",
+    "on-click-right": "/home/Omar/.config/ytmusic/ytmusic-ctl.sh restart",
+    "on-scroll-up": "/home/Omar/.config/ytmusic/ytmusic-ctl.sh volume-up",
+    "on-scroll-down": "/home/Omar/.config/ytmusic/ytmusic-ctl.sh volume-down"
+  },
+
+  "custom/ytmusic-next": {
+    "format": "",
+    "tooltip": false,
+    "on-click": "/home/Omar/.config/ytmusic/ytmusic-ctl.sh next"
+  },
+
+  "custom/ytmusic-shuffle": {
+    "format": "",
+    "tooltip": false,
+    "on-click": "/home/Omar/.config/ytmusic/ytmusic-ctl.sh shuffle"
+  },
+
+  "custom/ytmusic-volume": {
+    "exec": "/home/Omar/.config/ytmusic/ytmusic-volume-status.sh --watch",
+    "return-type": "json",
+    "format": "{}",
+    "on-scroll-up": "/home/Omar/.config/ytmusic/ytmusic-ctl.sh volume-up",
+    "on-scroll-down": "/home/Omar/.config/ytmusic/ytmusic-ctl.sh volume-down"
+  }
+}

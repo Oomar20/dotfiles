@@ -1,0 +1,148 @@
+#!/usr/bin/python3 -I
+"""Mute only the focused Hyprland window's audio (toggle).
+
+A stream belongs to a window when its process is the window's process or
+one of its children (browsers, Wine/Proton games); streams from sandboxes
+(flatpak) are matched by app id / name against the window class instead.
+
+  mute-focused             toggle the focused window
+  mute-focused --dry-run   show what would be toggled
+  mute-focused --status    JSON: every window that's playing, and whether it's muted
+                           (Island's bar reads this)
+"""
+import json
+import os
+import subprocess
+import sys
+
+
+def run(*cmd):
+    return subprocess.run(cmd, capture_output=True, text=True).stdout
+
+
+def parents():
+    out = {}
+    for d in os.listdir("/proc"):
+        if not d.isdigit():
+            continue
+        try:
+            with open(f"/proc/{d}/stat") as f:
+                stat = f.read()
+            out[int(d)] = int(stat.rsplit(")", 1)[1].split()[1])
+        except (OSError, IndexError, ValueError):
+            pass
+    return out
+
+
+def names(stream):
+    p = stream.get("properties", {})
+    keys = ("application.name", "application.process.binary", "application.id", "pipewire.access.portal.app_id")
+    return [p[k].lower() for k in keys if p.get(k)]
+
+
+def class_matches(cls, stream):
+    c = (cls or "").lower()
+    return bool(c) and any(n in c or c in n for n in names(stream))
+
+
+def owners(clients, streams):
+    """stream index -> list of window addresses it belongs to"""
+    ppid = parents()
+    by_pid = {}
+    for c in clients:
+        by_pid.setdefault(c.get("pid"), []).append(c["address"])
+    out = {}
+    for s in streams:
+        try:
+            pid = int(s.get("properties", {}).get("application.process.id", 0))
+        except ValueError:
+            pid = 0
+        found = []
+        for _ in range(64):
+            if pid <= 1:
+                break
+            if pid in by_pid:
+                found = by_pid[pid]
+                break
+            pid = ppid.get(pid, 0)
+        if not found:
+            found = [c["address"] for c in clients if class_matches(c.get("class"), s)]
+        out[s["index"]] = found
+    return out
+
+
+def load():
+    clients = json.loads(run("hyprctl", "-j", "clients") or "[]")
+    streams = json.loads(run("pactl", "-f", "json", "list", "sink-inputs") or "[]")
+    return clients, streams, owners(clients, streams)
+
+
+def status():
+    clients, streams, own = load()
+    windows = []
+    for c in clients:
+        mine = [s for s in streams if c["address"] in own[s["index"]]]
+        if mine:
+            windows.append({
+                "address": c["address"],
+                "class": c.get("class", ""),
+                "title": c.get("title", ""),
+                "muted": all(s.get("mute") for s in mine),
+            })
+    print(json.dumps(windows))
+
+
+def tell(muted, label, cls=""):
+    # Island shows it in the pill (and in games); elsewhere a notification
+    r = subprocess.run(["qs", "ipc", "-c", "island", "call", "appmute", "toggled", cls or label, "true" if muted else "false"],
+                       capture_output=True, text=True)
+    if r.returncode == 0 and "error" not in (r.stdout + r.stderr).lower():
+        return
+    state = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "mute-focused.notify-id")
+    try:
+        with open(state) as f:
+            old = f.read().strip()
+    except OSError:
+        old = ""
+    cmd = ["notify-send", "-p", "-t", "2000", "-a", "Volume"]
+    if old.isdigit():
+        cmd += ["-r", old]
+    new = run(*cmd, "Muted" if muted else "Unmuted", label).strip()
+    if new:
+        with open(state, "w") as f:
+            f.write(new + "\n")
+
+
+def toggle(dry):
+    win = json.loads(run("hyprctl", "-j", "activewindow") or "{}")
+    if not win.get("address"):
+        print("no focused window") if dry else tell(False, "No focused window")
+        return
+    clients, streams, own = load()
+    if not any(c["address"] == win["address"] for c in clients):
+        clients.append(win)
+        own = owners(clients, streams)
+    mine = [s for s in streams if win["address"] in own[s["index"]]]
+    label = win.get("title") or win.get("class") or "window"
+    if not mine:
+        if dry:
+            print(f"no streams for pid {win.get('pid')} ({win.get('class')})")
+        else:
+            subprocess.run(["notify-send", "-t", "2000", "-a", "Volume", "Mute window", f"{label} isn't playing audio"])
+        return
+    mute = any(not s.get("mute") for s in mine)
+    if dry:
+        print(f"window: pid={win.get('pid')} class={win.get('class')} title={win.get('title')}")
+        print(f"streams: {' '.join(str(s['index']) for s in mine)} -> mute={int(mute)}")
+        return
+    for s in mine:
+        subprocess.run(["pactl", "set-sink-input-mute", str(s["index"]), "1" if mute else "0"])
+    tell(mute, label, win.get("class", ""))
+
+
+if __name__ == "__main__":
+    arg = sys.argv[1] if len(sys.argv) > 1 else ""
+    if arg == "--status":
+        status()
+    else:
+        toggle(arg == "--dry-run")

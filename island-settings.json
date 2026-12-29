@@ -1,0 +1,69 @@
+{
+  "clock24h": true,
+  "dnd": false,
+  "eventLeadMin": 30,
+  "gameClasses": [],
+  "lyrics": false,
+  "mediaLingerSec": 60,
+  "name": "",
+  "nightTemp": 4000,
+  "notifyFocusedApp": false,
+  "notifyFullscreen": "all",
+  "notifyGame": "important",
+  "notifyLowFrom": [
+    "claude"
+  ],
+  "pillOrder": [
+    "osd",
+    "code",
+    "message",
+    "device",
+    "drop",
+    "event",
+    "timerDone",
+    "timer",
+    "media"
+  ],
+  "pinned": [
+    "kitty",
+    "org.kde.dolphin",
+    "app.zen_browser.zen",
+    "discord",
+    "dev.zed.Zed",
+    "md.obsidian.Obsidian"
+  ],
+  "pomodoroHold": true,
+  "searchEngine": "https://www.google.com/search?q=%s",
+  "searchExclude": [
+    "node_modules",
+    ".git",
+    "target",
+    "build",
+    "dist",
+    "__pycache__",
+    "drive_c",
+    "Games",
+    "mozilla-source",
+    "go/pkg"
+  ],
+  "systemToasts": true,
+  "timerSound": "/usr/share/sounds/ocean/stereo/completion-success.oga",
+  "timerVolume": 0.25,
+  "wallpaper": "/home/Omar/Pictures/wallpapers/wallhaven-je1wgp.png",
+  "wallpaperDirs": [
+    "/home/Omar/Pictures/wallpapers"
+  ],
+  "widgetsLeft": [
+    "ai"
+  ],
+  "widgetsRight": [
+    "todo",
+    "wallpaper"
+  ],
+  "worldClocks": [
+    {
+      "name": "London",
+      "tz": "Europe/London"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+[Unit]
+Description=Make launchers and icons for installed games
+
+[Service]
+Type=oneshot
+# Steam rewrites manifests many times during a download; let it settle
+ExecStartPre=/usr/bin/sleep 20
+ExecStart=%h/.local/bin/game-launchers
+Nice=10

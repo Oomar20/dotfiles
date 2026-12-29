@@ -1,0 +1,284 @@
+#!/usr/bin/python3 -I
+"""Tell Discord that a running Minecraft is Minecraft, not "java".
+
+Discord's game list matches Minecraft's Java process on Windows and macOS only.
+On Linux it falls back to the name of the program, which is "java". This waits
+for a Minecraft client from any launcher and reports it to Discord under the
+verified Minecraft ID, tied to the game's PID so it replaces the "java" entry.
+
+Modpacks with their own Rich Presence win: once the game itself connects to
+Discord, this lets go, and only steps back in if the game disconnects.
+
+After the game closes it also reloads Discord once, because Discord only adds a
+finished session to Recent Activity when it loads. Discord ignores Ctrl+R while
+its window is unfocused, so this waits until you next switch to Discord.
+
+Undo: systemctl --user disable --now minecraft-discord-bridge.service
+"""
+import json
+import os
+import re
+import select
+import socket
+import struct
+import subprocess
+import sys
+import time
+
+MINECRAFT_ID = "1402418491272986635"
+POLL_SECONDS = 5
+OP_HANDSHAKE, OP_FRAME, OP_CLOSE, OP_PING, OP_PONG = range(5)
+MAX_FRAME = 1024 * 1024
+
+# Discord's servers take a few minutes to add a finished session; reloading
+# sooner fetches a list without it. Set AUTO_RELOAD_DISCORD to False to stop.
+AUTO_RELOAD_DISCORD = True
+RELOAD_DELAY_SECONDS = 300
+RELOAD_RETRY_SECONDS = 60
+RELOAD_DISPATCH = (
+    'hl.dsp.send_shortcut({ mods = "CTRL", key = "R", window = "class:^(discord)$" })'
+)
+
+# Any one of these marks a game client. Versions before 1.7 have no asset index,
+# and Prism-style launchers pass the game's own arguments out of sight.
+CLIENT_ARGS = {
+    "--assetIndex",
+    "net.minecraft.client.main.Main",
+    "net.minecraft.client.Minecraft",
+    "net.minecraft.launchwrapper.Launch",
+    "org.prismlauncher.EntryPoint",
+    "org.polymc.EntryPoint",
+    "org.multimc.EntryPoint",
+}
+CLIENT_PREFIXES = (
+    "-Dminecraft.launcher.brand=",
+    "-DAllowMcDiscordDetection=",
+    "com.modrinth.theseus.",
+)
+# Discord's end of a connection, as printed by ss: path, inode, *, peer inode
+DISCORD_PEER = re.compile(r"/discord-ipc-\d+\s+\d+\s+\*\s+(\d+)")
+RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+
+
+def log(message):
+    print(message, flush=True)
+
+
+def is_minecraft_client(argv):
+    """True for a Java game client, not a server or a launcher."""
+    if not argv or os.path.basename(argv[0]) not in ("java", "javaw"):
+        return False
+    return any(a in CLIENT_ARGS or a.startswith(CLIENT_PREFIXES) for a in argv)
+
+
+def start_ticks(pid):
+    """Start time in clock ticks since boot, or None if the process is gone."""
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            fields = f.read().rpartition(")")[2].split()
+    except OSError:
+        return None
+    return None if fields[0] in ("Z", "X") else int(fields[19])
+
+
+def find_game():
+    for name in os.listdir("/proc"):
+        if not name.isdigit():
+            continue
+        try:
+            if os.stat(f"/proc/{name}").st_uid != os.getuid():
+                continue
+            with open(f"/proc/{name}/cmdline", "rb") as f:
+                argv = f.read().decode(errors="replace").split("\0")
+        except OSError:
+            continue
+        if is_minecraft_client(argv):
+            ticks = start_ticks(int(name))
+            if ticks is not None:
+                return int(name), ticks
+    return None
+
+
+def has_own_presence(pid):
+    """True if the game itself is connected to Discord, e.g. CraftPresence."""
+    try:
+        listing = subprocess.run(
+            ["/usr/bin/ss", "-xH"], capture_output=True, text=True, timeout=5
+        ).stdout
+        peers = {f"socket:[{inode}]" for inode in DISCORD_PEER.findall(listing)}
+        descriptors = os.listdir(f"/proc/{pid}/fd") if peers else []
+    except (OSError, subprocess.SubprocessError):
+        return False
+    for descriptor in descriptors:
+        try:
+            if os.readlink(f"/proc/{pid}/fd/{descriptor}") in peers:
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def send(sock, op, data):
+    body = json.dumps(data).encode()
+    sock.sendall(struct.pack("<II", op, len(body)) + body)
+
+
+def read_exact(sock, size):
+    data = b""
+    while len(data) < size:
+        chunk = sock.recv(size - len(data))
+        if not chunk:
+            raise ConnectionError("Discord closed the connection")
+        data += chunk
+    return data
+
+
+def receive(sock):
+    op, size = struct.unpack("<II", read_exact(sock, 8))
+    if size > MAX_FRAME:
+        raise ConnectionError("oversized frame")
+    data = json.loads(read_exact(sock, size) or b"{}")
+    if op == OP_CLOSE:
+        raise ConnectionError(f"Discord refused: {data.get('message')}")
+    return op, data
+
+
+def connect():
+    for number in range(10):
+        sock = socket.socket(socket.AF_UNIX)
+        sock.settimeout(10)
+        try:
+            sock.connect(os.path.join(RUNTIME, f"discord-ipc-{number}"))
+            send(sock, OP_HANDSHAKE, {"v": 1, "client_id": MINECRAFT_ID})
+            receive(sock)
+            return sock
+        except (OSError, ValueError):
+            sock.close()
+    return None
+
+
+def report(sock, pid, ticks):
+    uptime = time.clock_gettime(time.CLOCK_BOOTTIME)
+    started = time.time() - uptime + ticks / os.sysconf("SC_CLK_TCK")
+    activity = {"timestamps": {"start": int(started)}}
+    send(sock, OP_FRAME, {
+        "cmd": "SET_ACTIVITY",
+        "nonce": f"{pid}-{ticks}",
+        "args": {"pid": pid, "activity": activity},
+    })
+
+
+def follow(sock, pid, ticks):
+    """Hold the activity until the game exits or brings its own.
+
+    Closing the socket clears it.
+    """
+    report(sock, pid, ticks)
+    next_check = 0
+    while start_ticks(pid) == ticks:
+        if time.monotonic() >= next_check:
+            if has_own_presence(pid):
+                log(f"PID {pid} has its own Rich Presence, stepping aside")
+                return
+            next_check = time.monotonic() + POLL_SECONDS
+        if not select.select([sock], [], [], POLL_SECONDS)[0]:
+            continue
+        op, data = receive(sock)
+        if op == OP_PING:
+            send(sock, OP_PONG, data)
+        elif data.get("evt") == "ERROR":
+            log(f"Discord error: {data.get('data')}")
+        elif data.get("cmd") == "SET_ACTIVITY":
+            log(f"Discord shows {data['data'].get('name')} for PID {pid}")
+    log(f"Game with PID {pid} closed")
+
+
+def discord_is_using_audio():
+    """True if Discord has an audio stream (a call), or if we cannot tell."""
+    try:
+        result = subprocess.run(["pw-dump"], capture_output=True, timeout=10, check=True)
+        nodes = json.loads(result.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return True
+    for node in nodes:
+        props = (node.get("info") or {}).get("props") or {}
+        if not str(props.get("media.class", "")).startswith("Stream/"):
+            continue
+        names = " ".join(
+            str(props.get(key, ""))
+            for key in ("application.name", "application.process.binary", "node.name")
+        )
+        if "discord" in names.lower():
+            return True
+    return False
+
+
+def hyprctl(*args):
+    # -i 0: this service can start before Hyprland, so it may not have the
+    # instance in its environment.
+    result = subprocess.run(
+        ["hyprctl", "-i", "0", *args], capture_output=True, text=True, timeout=10
+    )
+    return result, (result.stdout + result.stderr).strip()
+
+
+def discord_is_focused():
+    try:
+        return json.loads(hyprctl("activewindow", "-j")[1]).get("class") == "discord"
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return False
+
+
+def reload_discord():
+    """Reload Discord. False means it is in a call, so try again later."""
+    if discord_is_using_audio():
+        return False
+    try:
+        # hyprctl exits 0 even when the dispatch fails, so check its output.
+        result, output = hyprctl("dispatch", RELOAD_DISPATCH)
+        if result.returncode == 0 and output == "ok":
+            log("Reloaded Discord to refresh Recent Activity")
+        else:
+            log(f"Could not reload Discord: {output or result.returncode}")
+    except (OSError, subprocess.SubprocessError) as error:
+        log(f"Could not reload Discord: {error}")
+    return True
+
+
+def main():
+    was_running = False
+    reload_at = None
+    while True:
+        game = find_game()
+        if game:
+            was_running, reload_at = True, None
+        elif was_running:
+            was_running = False
+            if AUTO_RELOAD_DISCORD:
+                reload_at = time.monotonic() + RELOAD_DELAY_SECONDS
+                log(f"Will reload Discord when focused, after {RELOAD_DELAY_SECONDS} seconds")
+        elif (
+            reload_at is not None
+            and time.monotonic() >= reload_at
+            and discord_is_focused()
+        ):
+            if reload_discord():
+                reload_at = None
+            else:
+                reload_at = time.monotonic() + RELOAD_RETRY_SECONDS
+        sock = connect() if game and not has_own_presence(game[0]) else None
+        if sock:
+            try:
+                follow(sock, *game)
+            except (OSError, ValueError) as error:
+                log(f"Lost Discord, will retry: {error}")
+            finally:
+                sock.close()
+        time.sleep(POLL_SECONDS)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit(0)

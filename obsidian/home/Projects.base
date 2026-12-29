@@ -1,0 +1,88 @@
+filters:
+  and:
+    - type == "project"
+formulas:
+  page: file.asLink(file.basename.replace(" (Claude)", ""))
+  turn: if(flag == "needs you", 1, if(flag == "moving", 2, 3))
+  tag: html("<span class='tag " + if(flag == "needs you", "y", if(flag == "moving", "g", "w")) + "'>" + formula.last_work + "</span>")
+  days_quiet: if(updated, (today() - date(updated)).days, "")
+  last_work: if(updated, if((today() - date(updated)).days == 0, "today", if((today() - date(updated)).days == 1, "yesterday", (today() - date(updated)).days.toString() + " days ago")), "")
+  quiet_for: if(updated, (today() - date(updated)).days.toString() + " days", "")
+properties:
+  file.name:
+    displayName: Project
+  note.status:
+    displayName: Status
+  note.now:
+    displayName: Now
+  formula.last_work:
+    displayName: Last work
+  formula.quiet_for:
+    displayName: Quiet for
+views:
+  - type: cards
+    name: Active
+    filters:
+      and:
+        - status == "active"
+    cardSize: 220
+    order:
+      - file.name
+      - now
+      - formula.last_work
+    sort:
+      - property: updated
+        direction: DESC
+  - type: table
+    name: Paused
+    filters:
+      and:
+        - status != "active"
+    columnSize:
+      note.now: 480
+    order:
+      - file.name
+      - now
+      - formula.quiet_for
+    sort:
+      - property: updated
+        direction: DESC
+  - type: kanban
+    name: Board
+    groupBy:
+      property: status
+      direction: ASC
+    groupOrder:
+      - active
+      - paused
+      - done
+    order:
+      - file.name
+      - now
+  - type: list
+    name: Strips
+    filters:
+      and:
+        - status == "active"
+        - file.name != "Master's Overview"
+    order:
+      - formula.page
+      - formula.tag
+      - now
+    sort:
+      - property: formula.turn
+        direction: ASC
+      - property: updated
+        direction: DESC
+  - type: list
+    name: Paused strips
+    filters:
+      and:
+        - status == "paused"
+    order:
+      - formula.page
+      - formula.tag
+      - now
+    sort:
+      - property: updated
+        direction: DESC

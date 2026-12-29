@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Claude Code status line for Island: the model and how much of the plan
+# limits is used. Only prints; the bar asks Claude Code itself (see
+# daemon/integrations/usage.py).
+#
+# ~/.claude/settings.json:
+#   "statusLine": { "type": "command", "command": "~/.local/bin/island-claude-status" }
+set -u
+jq -r '
+  [ .model.display_name // empty,
+    (.rate_limits.five_hour.used_percentage | if . == null then empty else "5h \(floor)%" end),
+    (.rate_limits.seven_day.used_percentage | if . == null then empty else "week \(floor)%" end)
+  ] | join(" · ")' 2>/dev/null

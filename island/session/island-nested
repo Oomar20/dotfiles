@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Run Island in a window inside the current session, for development.
+# Session-wide setup is skipped (see island-autostart), so the outer session
+# is not touched. Inside the window the main modifier is ALT, not SUPER.
+#
+# --private-bus: run on a private D-Bus session so Island can own
+# notifications without taking them from the outer session's mako. Media
+# players from the outer session aren't visible in this mode. Send test
+# notifications with:  island-nested --notify "Summary" "Body"
+export ISLAND_PROFILE=1 ISLAND_NESTED=1
+config="$HOME/.config/hypr-island/hyprland.lua"
+busfile="${XDG_RUNTIME_DIR:-/tmp}/island/nested-bus"
+
+case "${1:-}" in
+    --private-bus)
+        shift
+        mkdir -p "$(dirname "$busfile")"
+        exec dbus-run-session -- sh -c 'echo "$DBUS_SESSION_BUS_ADDRESS" > "$0"; ISLAND_NOTIFY=1 exec start-hyprland -- --config "$1"' "$busfile" "$config"
+        ;;
+    --notify)
+        shift
+        [ -s "$busfile" ] || { echo "no private-bus session running" >&2; exit 1; }
+        DBUS_SESSION_BUS_ADDRESS="$(cat "$busfile")" exec notify-send "$@"
+        ;;
+esac
+exec start-hyprland -- --config "$config" "$@"

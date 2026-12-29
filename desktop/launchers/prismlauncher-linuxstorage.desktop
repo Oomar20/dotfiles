@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Prism Launcher
+Comment=Minecraft launcher (GTNH) — /mnt/linuxstorage/games/minecraft/prismlauncher
+Exec=/mnt/linuxstorage/games/minecraft/prismlauncher/PrismLauncher %U
+Icon=/mnt/linuxstorage/games/minecraft/prismlauncher/share/icons/hicolor/scalable/apps/org.prismlauncher.PrismLauncher.svg
+Categories=Game;
+Terminal=false

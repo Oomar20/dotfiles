@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Login-screen entry point for the Island profile (see island.desktop).
+# Starts Hyprland with the Island config only; ~/.config/hypr is not read.
+export ISLAND_PROFILE=1
+start-hyprland -- --config "$HOME/.config/hypr-island/hyprland.lua"
+# Hyprland has exited (logout): stop Island-only user services.
+systemctl --user stop island-session.target

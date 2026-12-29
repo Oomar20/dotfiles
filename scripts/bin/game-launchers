@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""Make launcher entries + icons for installed Steam and Heroic (Epic) games,
+so docks can match their windows (Proton windows are named steam_app_<id>).
+
+Rerun after installing games. --dry-run shows what it would write.
+Writes ~/.local/share/applications/game-<id>.desktop (Steam: steam_app_<id>.desktop)
+and ~/.local/share/icons/hicolor/<n>x<n>/apps/<icon>.png.
+"""
+import glob, json, os, re, shutil, subprocess, sys, tempfile
+
+HOME = os.path.expanduser("~")
+STEAM = os.path.realpath(os.path.join(HOME, ".local/share/Steam"))
+APPS = os.path.join(HOME, ".local/share/applications")
+ICONS = os.path.join(HOME, ".local/share/icons/hicolor")
+DRY = "--dry-run" in sys.argv
+MARK = "X-Made-By=game-launchers"
+STD_SIZES = (16, 22, 24, 32, 36, 48, 64, 72, 96, 128, 192, 256, 512)
+
+SKIP_APP = re.compile(r"^(proton|steam linux runtime|steamworks common)", re.I)
+SKIP_EXE = re.compile(r"crash|unins|redist|setup|install|anticheat|easyanticheat|battleye|be(service|launcher)|"
+                      r"diagnos|capture|helper|driver|nwjc|editor|uploader|dedicated|server|report|vc_?redist|"
+                      r"dxsetup|dotnet|prereq|cefprocess|webhelper", re.I)
+
+
+def vdf_values(path, key):
+    try:
+        return re.findall(r'"%s"\s+"([^"]*)"' % key, open(path, encoding="utf-8", errors="replace").read())
+    except OSError:
+        return []
+
+
+def run(*cmd):
+    return subprocess.run(cmd, capture_output=True, text=True)
+
+
+def ico_sizes(ico):
+    out = run("icotool", "-l", ico).stdout
+    return [int(w) for w in re.findall(r"--width=(\d+)", out)]
+
+
+def icon_from_exe(exe, tmp):
+    """Extract the exe's icon group(s); return (best_size, ico_path) or None."""
+    d = tempfile.mkdtemp(dir=tmp)
+    run("wrestool", "-x", "-t", "14", exe, "-o", d)
+    best = None
+    for ico in glob.glob(os.path.join(d, "*.ico")):
+        s = max(ico_sizes(ico) or [0])
+        if s and (not best or s > best[0]):
+            best = (s, ico)
+    return best
+
+
+def pick_exe_icon(gamedir, tmp):
+    exes = []
+    for root, dirs, files in os.walk(gamedir):
+        if root[len(gamedir):].count(os.sep) >= 3:
+            dirs[:] = []
+        for f in files:
+            if f.lower().endswith(".exe") and not SKIP_EXE.search(f):
+                p = os.path.join(root, f)
+                exes.append((os.path.getsize(p), root.count(os.sep), p))
+    best = None  # rank: biggest icon, then shallowest folder, then biggest exe
+    for size, depth, exe in exes:
+        got = icon_from_exe(exe, tmp)
+        if got:
+            key = (min(got[0], 256), -depth, size)
+            if not best or key > best[0]:
+                best = (key, got[1], exe)
+    return best and (best[1], best[2])
+
+
+def install_ico(ico, name, tmp):
+    d = tempfile.mkdtemp(dir=tmp)
+    run("icotool", "-x", ico, "-o", d)
+    by_size = {}
+    for png in glob.glob(os.path.join(d, "*.png")):
+        m = re.search(r"_(\d+)x(\d+)x(\d+)\.png$", png)
+        if m:
+            s, bpp = int(m[1]), int(m[3])
+            if s not in by_size or bpp > by_size[s][0]:
+                by_size[s] = (bpp, png)
+    for s, (_, png) in by_size.items():
+        put_png(png, name, s)
+    return bool(by_size)
+
+
+def put_png(src, name, size=None):
+    if size is None:
+        out = run("magick", "identify", "-format", "%w %h", src).stdout.split()
+        w, h = int(out[0]), int(out[1])
+        size = max(w, h)
+        if w != h:  # pad to square
+            tmp = src + ".sq.png"
+            run("magick", src, "-background", "none", "-gravity", "center", "-extent", f"{size}x{size}", tmp)
+            src = tmp
+    std = max((n for n in STD_SIZES if n <= size), default=16)
+    if std != size:
+        tmp = src + f".{std}.png"
+        run("magick", src, "-resize", f"{std}x{std}", tmp)
+        src, size = tmp, std
+    if DRY:
+        return
+    d = os.path.join(ICONS, f"{size}x{size}", "apps")
+    os.makedirs(d, exist_ok=True)
+    if src.lower().endswith((".jpg", ".jpeg")):
+        run("magick", src, os.path.join(d, name + ".png"))
+    else:
+        shutil.copyfile(src, os.path.join(d, name + ".png"))
+
+
+def clear_icon(name):
+    """Drop this game's old icons so a changed source doesn't leave stale sizes."""
+    if not DRY:
+        for old in glob.glob(os.path.join(ICONS, "*", "apps", name + ".png")):
+            os.remove(old)
+
+
+MADE = set()
+
+
+def write_desktop(fname, fields):
+    MADE.add(fname)
+    path = os.path.join(APPS, fname)
+    if os.path.exists(path) and MARK not in open(path).read():
+        return "kept (yours)"
+    text = "[Desktop Entry]\nType=Application\nTerminal=false\nCategories=Game;\n" + \
+        "".join(f"{k}={v}\n" for k, v in fields.items()) + MARK + "\n"
+    if not DRY:
+        with open(path, "w") as f:
+            f.write(text)
+    return "written"
+
+
+def steam_libraries():
+    libs = vdf_values(os.path.join(STEAM, "steamapps/libraryfolders.vdf"), "path") or [STEAM]
+    return [l for l in dict.fromkeys(os.path.realpath(l) for l in libs) if os.path.isdir(os.path.join(l, "steamapps"))]
+
+
+def steam_games(tmp):
+    seen = set()
+    for lib in steam_libraries():
+        for acf in glob.glob(os.path.join(lib, "steamapps/appmanifest_*.acf")):
+            appid = (vdf_values(acf, "appid") or [""])[0]
+            name = (vdf_values(acf, "name") or [""])[0]
+            inst = (vdf_values(acf, "installdir") or [""])[0]
+            if not appid or appid in seen or SKIP_APP.search(name):
+                continue
+            seen.add(appid)
+            gamedir = os.path.join(lib, "steamapps/common", inst)
+            icon = f"steam_icon_{appid}"
+            clear_icon(icon)
+            src = "none"
+            pkg_icon = None
+            try:
+                pkg_icon = json.load(open(os.path.join(gamedir, "package.json"))).get("window", {}).get("icon") \
+                    or json.load(open(os.path.join(gamedir, "package.json"))).get("icon")
+            except (OSError, ValueError, AttributeError):
+                pass
+            if pkg_icon and os.path.isfile(os.path.join(gamedir, pkg_icon)):
+                put_png(os.path.join(gamedir, pkg_icon), icon); src = pkg_icon; got = None
+            else:
+                got = pick_exe_icon(gamedir, tmp) if os.path.isdir(gamedir) else None
+            if src != "none":
+                pass
+            elif got and install_ico(got[0], icon, tmp):
+                src = os.path.relpath(got[1], gamedir)
+            else:
+                # native Unity games ship their icon here
+                pngs = glob.glob(os.path.join(gamedir, "*_Data/Resources/UnityPlayer.png"))
+                pngs = [p for p in pngs if "Launcher" not in p] or pngs
+                cache = sorted(glob.glob(os.path.join(STEAM, f"appcache/librarycache/{appid}/*.jpg")))
+                if pngs:
+                    put_png(pngs[0], icon); src = os.path.relpath(pngs[0], gamedir)
+                elif cache:
+                    put_png(cache[0], icon); src = "steam library cache (32px)"
+            # Proton windows are steam_app_<id>; native ones use their binary name
+            wmclass = f"steam_app_{appid}"
+            natives = [os.path.basename(p) for p in glob.glob(os.path.join(gamedir, "*.x86_64")) + glob.glob(os.path.join(gamedir, "*/*.x86_64"))
+                       if "launcher" not in p.lower()]
+            if natives and not glob.glob(os.path.join(gamedir, "*.exe")) and not glob.glob(os.path.join(gamedir, "*/*.exe")):
+                wmclass = natives[0]
+            status = write_desktop(f"steam_app_{appid}.desktop", {
+                "Name": name, "Comment": "Play this game on Steam",
+                "Exec": f"steam steam://rungameid/{appid}", "Icon": icon, "StartupWMClass": wmclass})
+            yield name, wmclass, src, status
+
+
+def heroic_games(tmp):
+    cfg = os.path.join(HOME, ".config/heroic/legendaryConfig/legendary/installed.json")
+    try:
+        installed = json.load(open(cfg))
+    except (OSError, ValueError):
+        return
+    for app, g in installed.items():
+        exe = os.path.join(g.get("install_path", ""), g.get("executable", ""))
+        icon = f"heroic_icon_{app}"
+        clear_icon(icon)
+        src = "none"
+        got = icon_from_exe(exe, tmp) if os.path.isfile(exe) else None
+        if got and install_ico(got[1], icon, tmp):
+            src = g.get("executable")
+        # Heroic runs Proton through umu, whose windows are steam_app_default
+        wmclass = "steam_app_default"
+        status = write_desktop(f"heroic_{app}.desktop", {
+            "Name": g.get("title", app), "Comment": "Play this game in Heroic",
+            "Exec": f"xdg-open heroic://launch/legendary/{app}", "Icon": icon, "StartupWMClass": wmclass})
+        yield g.get("title", app), wmclass, src, status
+
+
+def remove_uninstalled():
+    """Drop launchers this script made for games no longer installed. Skipped
+    while a Steam library folder is missing (drive not mounted)."""
+    libs = vdf_values(os.path.join(STEAM, "steamapps/libraryfolders.vdf"), "path")
+    for l in libs:
+        if os.path.isdir(os.path.join(l, "steamapps")):
+            continue
+        # a stale entry sits on a drive that's there; an unmounted drive leaves
+        # its parent folder missing or empty
+        parent = os.path.dirname(l.rstrip("/"))
+        try:
+            drive_there = bool(os.listdir(parent))
+        except OSError:
+            drive_there = False
+        if not drive_there:
+            print(f"{l} is not mounted; not removing old launchers")
+            return
+    for path in glob.glob(os.path.join(APPS, "*.desktop")):
+        f = os.path.basename(path)
+        if not re.match(r"(steam_app_|heroic_).*\.desktop$", f) or f in MADE:
+            continue
+        text = open(path).read()
+        if MARK not in text:
+            continue
+        print(f"removed {f} (no longer installed)")
+        if not DRY:
+            icon = re.search(r"^Icon=(.*)$", text, re.M)
+            if icon:
+                clear_icon(icon[1])
+            os.remove(path)
+
+
+def main():
+    for tool in ("wrestool", "icotool", "magick"):
+        if not shutil.which(tool):
+            sys.exit(f"missing {tool} (icoutils / ImageMagick)")
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, wm, src, status in [*steam_games(tmp), *heroic_games(tmp)]:
+            print(f"{name:32.32} {wm:24} {status:12} icon: {src}")
+    remove_uninstalled()
+    if not DRY:
+        run("gtk-update-icon-cache", "-f", "-t", ICONS)
+        run("update-desktop-database", APPS)
+
+
+main()

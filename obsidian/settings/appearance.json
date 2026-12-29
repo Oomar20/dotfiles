@@ -1,0 +1,10 @@
+{
+  "showRibbon": true,
+  "cssTheme": "Things",
+  "accentColor": "",
+  "theme": "system",
+  "enabledCssSnippets": [
+    "hide-inbox",
+    "notes-look"
+  ]
+}

@@ -1,0 +1,2 @@
+. "/home/Omar/.deno/env"
+. "$HOME/.cargo/env"

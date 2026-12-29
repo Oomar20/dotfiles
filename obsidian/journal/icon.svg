@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="cover" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e88a66"/>
+      <stop offset="1" stop-color="#c8603f"/>
+    </linearGradient>
+  </defs>
+  <!-- pages showing under the cover -->
+  <rect x="11" y="8" width="46" height="53" rx="7" fill="#f6ead9"/>
+  <!-- cover and spine -->
+  <rect x="7" y="3" width="50" height="53" rx="7" fill="url(#cover)"/>
+  <path d="M14 3h4v53h-4a7 7 0 0 1-7-7V10a7 7 0 0 1 7-7z" fill="#8f3f28"/>
+  <!-- morning sun over a line of writing -->
+  <g stroke="#fff6e9" stroke-width="4.5" stroke-linecap="round" fill="none">
+    <path d="M37.500 12v5M24.500 18.500l3.500 3.500M50.500 18.500l-3.500 3.500"/>
+    <path d="M25 43h25"/>
+  </g>
+  <path d="M27.500 36a10 10 0 0 1 20 0z" fill="#fff6e9"/>
+</svg>

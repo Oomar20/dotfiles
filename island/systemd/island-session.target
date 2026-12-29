@@ -1,0 +1,7 @@
+[Unit]
+Description=Island profile: Island-only user services
+# Started by island-autostart in real Island logins only (never nested, never
+# by the main profile). Stopped by island-session when Hyprland exits.
+After=graphical-session.target
+PartOf=graphical-session.target
+Wants=islandd.service

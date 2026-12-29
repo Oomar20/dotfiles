@@ -1,0 +1,11 @@
+[Desktop Entry]
+StartupWMClass=Logseq
+Version=1.0
+Type=Application
+Name=Logseq
+Comment=Logseq application
+Exec=/home/Omar/Applications/Logseq-linux-x86_64-2.0.2.AppImage
+Icon=appimage-lqseq
+Terminal=false
+Categories=Utility;
+StartupNotify=true

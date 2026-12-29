@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# Small control tool for the Island profile.
+set -euo pipefail
+state="${XDG_STATE_HOME:-$HOME/.local/state}/island"
+mkdir -p "$state"
+
+# send one request to islandd and print the reply
+daemon() {
+    python3 -I -c '
+import json, os, socket, sys
+s = socket.socket(socket.AF_UNIX)
+try:
+    s.connect(os.path.join(os.environ["XDG_RUNTIME_DIR"], "island/islandd.sock"))
+except OSError:
+    sys.exit("islandd is not running (systemctl --user start islandd)")
+s.sendall(sys.argv[1].encode() + b"\n")
+f = s.makefile()
+for line in f:
+    j = json.loads(line)
+    if "topic" not in j:
+        print(json.dumps(j, indent=1)); break
+' "$1"
+}
+
+in_island() {
+    [ "${ISLAND_PROFILE:-0}" = 1 ] || { echo "islandctl: not inside an Island session" >&2; exit 1; }
+}
+
+case "${1:-help}" in
+    start)
+        in_island
+        nohup qs -c island >>"$state/shell.log" 2>&1 &
+        ;;
+    restart)
+        in_island
+        qs kill -c island >/dev/null 2>&1 || true
+        [ "${ISLAND_NESTED:-0}" != 1 ] && pkill -x mako || true
+        nohup qs -c island >>"$state/shell.log" 2>&1 &
+        ;;
+    logs)
+        tail -n "${2:-50}" "$state/shell.log" "$state/autostart.log"
+        ;;
+    status)
+        echo "profile:  ${ISLAND_PROFILE:-0}  nested: ${ISLAND_NESTED:-0}"
+        qs list --all 2>/dev/null || true
+        systemctl --user --no-pager status island-session.target islandd.service 2>/dev/null | grep -E '●|Active:' || true
+        ;;
+    timer)
+        # islandctl timer 10m | 90s | 1h30m | cancel
+        if [ "${2:-}" = cancel ]; then qs ipc -c island call timer cancel
+        else qs ipc -c island call timer start "${*:2}"; fi
+        ;;
+    wallpaper)
+        if [ -n "${2:-}" ]; then qs ipc -c island call island wallpaper "$(realpath "$2")"
+        else qs ipc -c island call island getWallpaper; fi
+        ;;
+    media)
+        # islandctl media toggle|next|previous|status; falls back to playerctl
+        qs ipc -c island call media "${2:-toggle}" 2>/dev/null || playerctl "${2/toggle/play-pause}"
+        ;;
+    brightness)
+        # islandctl brightness up|down
+        case "${2:-}" in
+            up) step=5%+ ;; down) step=5%- ;; *) echo "usage: islandctl brightness up|down" >&2; exit 2 ;;
+        esac
+        pct=$(brightnessctl -e4 -n2 -m set "$step" | cut -d, -f4 | tr -d %)
+        qs ipc -c island call osd brightness "$pct" >/dev/null 2>&1 || true
+        ;;
+    search)
+        # islandctl search [text]
+        if [ -n "${2:-}" ]; then qs ipc -c island call search open "${*:2}"
+        else qs ipc -c island call search toggle; fi
+        ;;
+    tasks)
+        qs ipc -c island call widgets open tasks
+        ;;
+    calendar)
+        # islandctl calendar login | logout | status | sync
+        case "${2:-status}" in
+            login) daemon '{"cmd":"calendar.login"}' | jq -r 'if .ok then "Finish signing in in your browser." else .error end' ;;
+            logout) daemon '{"cmd":"calendar.logout"}' ;;
+            sync) daemon '{"cmd":"refresh","topic":"calendar"}' ;;
+            status) qs ipc -c island call agenda status 2>/dev/null || echo "shell not running" ;;
+        esac
+        ;;
+    receive)
+        # files from LocalSend devices: status | accept | decline | cancel | on | off
+        qs ipc -c island call receive "${2:-status}"
+        ;;
+    daemon)
+        # islandctl daemon ['{"cmd":"ping"}']
+        daemon "${2:-{\"cmd\":\"ping\"}}"
+        ;;
+    dnd)
+        qs ipc -c island call notifs dnd
+        ;;
+    mako-ok)
+        # for mako's systemd drop-in: mako may start unless a real (not
+        # nested) Island shell is running, which owns notifications itself
+        for p in $(pgrep -u "$(id -u)" -fx 'qs -c island'); do
+            tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -qx 'ISLAND_NESTED=1' || exit 1
+        done
+        exit 0
+        ;;
+    notify)
+        # islandctl notify <message|burst|queue|critical|call|code|progress|toast|low|island>
+        qs ipc -c island call notifs test "${2:-}"
+        ;;
+    focus)
+        # what the notification rules see right now; "islandctl focus game"
+        # (or fullscreen) pretends, "islandctl focus off" stops pretending
+        if [ -n "${2:-}" ]; then qs ipc -c island call notifs simulate "$2"; else qs ipc -c island call notifs focus; fi
+        ;;
+    switch)
+        # Log out to the login screen, where the other profile can be picked.
+        in_island
+        hyprctl dispatch 'hl.dsp.exit()'
+        ;;
+    *)
+        echo "usage: islandctl {start|restart|logs [n]|status|timer <dur>|wallpaper [path]|media <cmd>|brightness up|down|search [text]|tasks|calendar login|logout|status|sync|receive [accept|decline|cancel|on|off]|daemon [json]|dnd|notify <kind>|focus|switch}"
+        ;;
+esac

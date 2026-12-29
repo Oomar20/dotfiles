@@ -1,0 +1,286 @@
+/* Look of the Notes vault. Works on top of any theme, in light and dark, on laptop and phone.
+   To turn it off: Settings > Appearance > CSS snippets > notes-look. */
+
+body {
+  --nl-accent: #3fc9b4;
+  --nl-warm: #e8b36b;
+  --nl-card: rgba(255, 255, 255, 0.035);
+  --nl-card-hover: rgba(255, 255, 255, 0.065);
+  --nl-line: rgba(255, 255, 255, 0.09);
+  --nl-radius: 12px;
+}
+.theme-light {
+  --nl-accent: #0c7f70;
+  --nl-warm: #a5650f;
+  --nl-card: rgba(0, 0, 0, 0.025);
+  --nl-card-hover: rgba(0, 0, 0, 0.05);
+  --nl-line: rgba(0, 0, 0, 0.1);
+}
+
+/* ---------- Everywhere: calmer text ---------- */
+body.theme-dark, body.theme-light {
+  --link-color: var(--nl-accent);
+  --link-decoration: none;
+  --link-decoration-hover: underline;
+  --link-external-color: var(--nl-accent);
+  --link-external-decoration: none;
+  --bold-color: var(--text-normal);
+  --strong-color: var(--text-normal); /* Things theme: pink bold */
+  --metadata-label-font-size: 0.82em;
+  --metadata-input-font-size: 0.82em;
+  --bold-weight: 650;
+  --tag-background: transparent;
+  --tag-background-hover: var(--nl-card-hover);
+  --tag-color: var(--text-muted);
+  --tag-color-hover: var(--text-normal);
+  --tag-border-color: var(--nl-line);
+  --tag-border-width: 1px;
+  --tag-size: 0.75em;
+  --h2-size: 1.25em;
+  --embed-border-start: none;
+  --embed-padding: 0;
+}
+.markdown-rendered a.tag, .cm-s-obsidian span.cm-hashtag { font-weight: 500; }
+
+/* ---------- Home page (cssclasses: home): soft tiles in three panels ----------
+   Design rules: ~/Claude/design-workflow/obsidian-home/DESIGN.md */
+body {
+  --sb-page: #f1f2f5; --sb-panel: linear-gradient(#ffffff, #fbfbfd); --sb-edge: rgba(20, 24, 34, 0.1);
+  --sb-tile: rgba(20, 24, 34, 0.045); --sb-tile-hover: rgba(20, 24, 34, 0.085);
+  --sb-fg: #1d2129; --sb-fg-2: #545b69; --sb-soft: rgba(20, 24, 34, 0.07);
+  --sb-y: #b97a00; --sb-g: #2c8a55; --sb-w: #7d8592;
+  --sb-sans: "Adwaita Sans", Inter, var(--font-interface);
+}
+body.theme-dark {
+  --sb-page: #1b1d21; --sb-panel: linear-gradient(#26292f, #212329); --sb-edge: rgba(255, 255, 255, 0.07);
+  --sb-tile: rgba(255, 255, 255, 0.055); --sb-tile-hover: rgba(255, 255, 255, 0.1);
+  --sb-fg: #eceef2; --sb-fg-2: #a9afba; --sb-soft: rgba(255, 255, 255, 0.09);
+  --sb-y: #f2b84b; --sb-g: #6cc08b; --sb-w: #8b93a1;
+}
+
+.workspace-leaf-content:has(.home) .view-content { background: var(--sb-page); }
+.home {
+  --file-line-width: 1560px; --p-spacing: 0.6rem;
+  --text-normal: var(--sb-fg); --text-muted: var(--sb-fg-2); --text-faint: var(--sb-fg-2);
+  --link-color: var(--sb-fg); --link-color-hover: var(--sb-fg); --link-decoration: underline; --link-decoration-thickness: 1px;
+  --background-primary: var(--sb-page); --nl-line: var(--sb-edge); --nl-accent: var(--sb-fg);
+  --h2-color: var(--sb-fg); --font-text: var(--sb-sans);
+  background: var(--sb-page); color: var(--sb-fg);
+}
+.home .inline-title, .home .metadata-container { display: none !important; }
+.home .cm-line.HyperMD-header-2, .home h2 { border-bottom: none; padding-top: 0.6em; font-size: 18px; font-weight: 600; }
+.home .edit-block-button { opacity: 0; transition: opacity 0.15s; }
+.home .cm-embed-block:hover .edit-block-button { opacity: 1; }
+
+/* The panels live in Reference/Home panels.md, shown here as an embed: embeds are read-only, so a click can't open them as raw text */
+.home .markdown-embed[src="Home panels"] { margin: 0; padding: 0; border: none; background: none; }
+.home .markdown-embed[src="Home panels"] > .markdown-embed-title { display: none; }
+.home .markdown-embed[src="Home panels"] > .markdown-embed-content { max-height: none; }
+.home .markdown-embed[src="Home panels"] > .markdown-embed-content > .markdown-preview-view { padding: 0 1px; margin: 0; background: none; }
+.home .markdown-embed[src="Home panels"] > .markdown-embed-content > .markdown-preview-view > .markdown-preview-sizer { max-width: none; min-height: 0 !important; padding: 0 !important; }
+.home .markdown-embed[src="Home panels"] > .markdown-embed-content > .markdown-preview-view > .markdown-preview-sizer > div > * { margin-block: 0; }
+.home .markdown-embed[src="Home panels"] > .markdown-embed-link { top: 6px; inset-inline-end: 0; opacity: 0; transition: opacity 0.15s; }
+.home .markdown-embed[src="Home panels"]:hover > .markdown-embed-link { opacity: 0.6; }
+
+/* Leaving Home: Obsidian drops the home class about 0.2s before it draws the next note, so the panels flashed as its default blue callouts.
+   Hide what is left of Home for that moment. It runs out after 1s, so nothing stays hidden if the class is ever missing */
+:is(.markdown-source-view, .markdown-preview-view):not(.home):has(.markdown-embed[src="Home panels"]) :is(.cm-sizer, .markdown-preview-sizer) { animation: home-leaving 1s step-end; }
+@keyframes home-leaving { from { visibility: hidden; } to { visibility: visible; } }
+
+/* its reference line, which Obsidian shows when the cursor lands on it. Type anything else on that line and it shows again */
+.home .cm-line:has(+ .cm-embed-block > .markdown-embed[src="Home panels"]), .home .cm-line:has(+ .markdown-embed[src="Home panels"]) { height: 0; min-height: 0; padding: 0 !important; overflow: hidden; }
+
+/* Date (Dashy's today block, without its link chip) */
+.home .block-language-today { margin: 0; }
+.home .block-language-today * { background: none; border: none; box-shadow: none; margin: 0; padding: 0; }
+.home .block-language-today :is(a, .dashy-today-links, .dashy-today-chips) { display: none; }
+.home .block-language-today { font: 700 34px/1.2 var(--sb-sans); letter-spacing: -0.01em; }
+.home .block-language-today * { font: inherit; color: var(--sb-fg); }
+
+/* Links and colour key */
+.home .callout { background: none; border: none; border-radius: 0; padding: 0; margin: 0; mix-blend-mode: normal; box-shadow: none; --callout-content-indent: 0; }
+.home .callout-icon { display: none; }
+.home .callout-content { padding: 0; margin: 0; background: none; overflow: visible; }
+.home .callout:is([data-callout="nav"], [data-callout="bays"]) > .callout-title { display: none; }
+.home .callout[data-callout="nav"] p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; margin: 10px 0 18px; font-size: 15px; }
+.home .callout[data-callout="nav"] a { color: var(--sb-fg); text-decoration: none; padding: 4px 0; }
+.home .callout[data-callout="nav"] a:hover { text-decoration: underline; }
+.home .key { margin-inline-start: auto; color: var(--sb-fg); }
+.home .key i:first-child { margin-inline-start: 0 !important; }
+.home .key i { display: inline-block; margin: 0 6px -2px 14px; }
+
+/* Bays */
+.home .callout[data-callout="bays"] > .callout-content { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: stretch; }
+.home .callout[data-callout="bay"] { background: var(--sb-panel); box-shadow: inset 0 0 0 1px var(--sb-edge); border-radius: 22px; padding: 16px 12px 14px; height: 100%; }
+.home .callout[data-callout="bay"] > .callout-title { padding: 0 10px 12px; font: 600 18px/1.3 var(--sb-sans); color: var(--sb-fg); }
+.home .callout[data-callout="bay"] > .callout-title a { color: var(--sb-fg); font-weight: 600; text-decoration: none; }
+.home .callout[data-callout="bay"] > .callout-title a:hover { text-decoration: underline; }
+.home .callout[data-callout="bay"] .markdown-embed, .home .callout[data-callout="bay"] .markdown-embed-content,
+.home .callout[data-callout="bay"] .markdown-preview-view { margin: 0; padding: 0; border: none; max-height: none; overflow: visible; background: none; }
+.home .callout[data-callout="bay"] .markdown-preview-sizer { min-height: 0 !important; padding: 0 !important; }
+.home .callout[data-callout="bay"] :is(.markdown-embed-title, .markdown-embed-link, .inline-title, .list-bullet) { display: none; }
+.home .brief p { margin: 10px 6px 0; font-size: 15px; line-height: 1.45; color: var(--sb-fg); }
+
+/* A tile: from a list line in Today.md, or a row of a Strips view */
+.home .brief ul { margin: 0; padding: 0; }
+.home .brief li:has(> .tag), .home .callout[data-callout="bay"] .bases-list-item-properties {
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px;
+  list-style: none; margin: 0 0 7px; padding: 11px 14px 12px 40px; border: none; border-radius: 13px;
+  background: var(--sb-tile); color: var(--sb-fg); font: 15px/1.35 var(--sb-sans);
+}
+.home .callout[data-callout="bay"] .bases-list-item-properties { margin-bottom: 0; }
+.home .callout[data-callout="bay"] .bases-embed { margin-bottom: -7px; }
+.home .brief li:last-child { margin-bottom: 0; }
+.home .callout[data-callout="bay"] .bases-list-separator { display: none; }
+.home .callout[data-callout="bay"] .bases-list-property { min-width: 0; }
+/* the ring: who has to act */
+.home .brief li:has(> .tag)::before, .home .callout[data-callout="bay"] .bases-list-item-properties::before, .home .key i { content: ""; width: 14px; height: 14px; border: 3.5px solid var(--sb-w); border-radius: 50%; box-sizing: border-box; }
+.home .brief li:has(> .tag)::before, .home .callout[data-callout="bay"] .bases-list-item-properties::before { position: absolute; top: 12px; inset-inline-start: 12px; width: 20px; height: 20px; }
+:is(.home .brief li:has(> .tag), .home .callout[data-callout="bay"] .bases-list-item-properties):has(.tag.y)::before, .home .key .y { border-color: var(--sb-y); }
+:is(.home .brief li:has(> .tag), .home .callout[data-callout="bay"] .bases-list-item-properties):has(.tag.g)::before, .home .key .g { border-color: var(--sb-g); }
+/* name, date, text */
+.home .brief li:has(> .tag) > strong, .home .callout[data-callout="bay"] .bases-list-property:nth-child(1) { grid-area: 1 / 1; font-size: 16px; font-weight: 600; color: var(--sb-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home .callout[data-callout="bay"] .bases-list-property:nth-child(3) { grid-area: 1 / 2; }
+.home .tag { grid-area: 1 / 2; color: var(--sb-fg-2); font-size: 14px; line-height: 1.5; white-space: nowrap; }
+.home .tag b { font-weight: 600; color: var(--sb-fg); }
+.home .brief .txt, .home .callout[data-callout="bay"] .bases-list-property:nth-child(5) {
+  grid-area: 2 / 1 / 3 / 3; margin-top: 3px; color: var(--sb-fg-2); font-size: 14px; line-height: 1.35;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.home .callout[data-callout="bay"] .bases-list-property:nth-child(5) .bases-rendered-value { display: inline; }
+/* Obsidian (1.16.2) draws nothing in an embedded note with no side padding: keep this 1px, or Today stays empty */
+.home .callout[data-callout="bay"] .markdown-embed .markdown-embed-content > .markdown-preview-view { padding: 1px; }
+/* Every tile has a fixed height, with room for two lines. Obsidian can miss a width change and keep old heights, which left uneven gaps */
+.home .brief li:has(> .tag), .home .callout[data-callout="bay"] .bases-list-item-properties { box-sizing: border-box; height: 86px; align-content: start; overflow: hidden; }
+.home .callout[data-callout-metadata="journal"] .bases-list-item-properties { height: 62px; align-content: center; }
+.is-phone .home .callout[data-callout-metadata="journal"] .bases-list-item-properties { height: 110px; align-content: start; }
+
+/* the plain brief, which the journal job falls back to when it can't make tiles */
+.home .brief :is(h1, h2, h3) { display: none; }
+.home .brief li:not(:has(> .tag)) { list-style: none; margin: 0 6px 8px; padding: 0; font: 15px/1.45 var(--sb-sans); color: var(--sb-fg); }
+.home .brief li:not(:has(> .tag)) :is(ul, ol) { margin: 4px 0 0; padding: 0; }
+.home .brief li:not(:has(> .tag)) li { margin-inline: 0; color: var(--sb-fg-2); }
+.home .brief ul:not(:has(> li > .tag)) { padding: 0; }
+/* the whole tile opens its page */
+.home :is(.brief li, .callout[data-callout="bay"] .bases-list-item-properties) .internal-link { color: var(--sb-fg); font-weight: inherit; text-decoration: none; }
+.home .brief li:has(> .tag) > strong .internal-link::after, .home .callout[data-callout="bay"] .bases-list-property:nth-child(1) .internal-link::after { content: ""; position: absolute; inset: 0; z-index: 1; cursor: pointer; }
+.home .brief li:has(> .tag):has(> strong .internal-link):hover, .home .callout[data-callout="bay"] .bases-list-item-properties:hover { background: var(--sb-tile-hover); }
+.home .brief li:has(> .tag):focus-within, .home .callout[data-callout="bay"] .bases-list-item-properties:focus-within { outline: 2px solid var(--sb-fg); outline-offset: 1px; }
+.home .brief .txt a { text-decoration: underline; position: relative; z-index: 2; }
+.home .brief p a { color: var(--sb-fg); }
+
+/* ---------- Bases embedded in Home: no toolbar, the panel title opens the full board ---------- */
+.home .bases-embed { position: relative; margin: 0; border: none; }
+.home .callout[data-callout="bay"] :is(.bases-embed, .bases-view, .bases-list-container) { border: none !important; box-shadow: none; }
+.home .bases-embed > .bases-header { display: none; }
+.home .bases-view { padding: 0; margin: 0; border: none; background: none; scrollbar-gutter: auto; overflow: visible; }
+/* Obsidian measures each list item, sets its top and draws only the ones on screen. Leave position, top and height to it, or tiles vanish on scroll. The gap is padding, because it doesn't measure margins */
+/* A clipping parent also hides the scrolling from it, and leaves gaps: everything around a list stays overflow visible */
+.home :is(.cm-embed-block, .callout, .callout-content, .bases-embed, .bases-view, .bases-list-container, .internal-embed, .markdown-embed-content, .markdown-preview-view, .markdown-preview-section, .markdown-preview-section > div):has(.bases-list-container), .home .bases-list-container { overflow: visible !important; contain: none !important; }
+.home .bases-list-container, .home .bases-list-group, .home .bases-list-group-list { padding: 0; margin: 0; min-height: 0; }
+.home .bases-list-item { inset-inline: 0; margin: 0; padding: 0 0 7px; }
+.home .bases-list-item .list-bullet { display: none; }
+.home .cm-embed-block.cm-embed-block:has(> .bases-embed) { margin-block: 0 !important; }
+
+/* ---------- Below: hours, then journal, each on its own row ---------- */
+.home .callout[data-callout="lower"] { margin-top: 14px !important; container: bays / inline-size; }
+.home .callout[data-callout="lower"] > .callout-title { display: none; }
+.home .callout[data-callout="lower"] > .callout-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.home .callout[data-callout="lower"] .callout[data-callout="bay"] { height: auto; }
+/* hours: the heatmap on its own row, time per category under it */
+.home .callout[data-callout-metadata="hours"] > .callout-content { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 14px; }
+/* time per category (Reference/Time.md, written by ~/.local/share/time-tracker): the newest day beside the last 7 days */
+.home .tl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 48px; margin: 6px 10px 4px; font: 15px/1.35 var(--sb-sans); color: var(--sb-fg); }
+.home .tl-title { grid-column: 1 / -1; font-size: 18px; font-weight: 600; line-height: 1.3; margin-bottom: 4px; }
+.home .tl-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; font-size: 14px; color: var(--sb-fg-2); }
+.home .tl-head b { font-size: 16px; font-weight: 600; color: var(--sb-fg); font-variant-numeric: tabular-nums; }
+.home .tl-row { display: grid; grid-template-columns: 8.4em minmax(0, 1fr) 4em; align-items: center; column-gap: 12px; height: 29px; }
+.home .tl-track { height: 12px; }
+.home .tl-track i { display: block; height: 100%; min-width: 3px; border-radius: 0 4px 4px 0; background: #3fc9b4; }
+.home .tl-row.none .tl-track i { background: var(--sb-fg-2); opacity: 0.45; }
+.home .tl-row.none .tl-name { color: var(--sb-fg-2); }
+.home .tl-val { text-align: end; font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.home .tl-empty { font-size: 14px; color: var(--sb-fg-2); }
+/* Squares of about 25px, as many weeks as fit the row exactly, newest on the right. The block draws a year, older weeks stay hidden on the left */
+.home .block-language-heatmap {
+  --dashy-cell-gap: 5px; --hm-step: 30px; --hm-room: calc(100cqw - 82px + var(--dashy-cell-gap));
+  --hm-weeks: min(53, round(down, var(--hm-room) / var(--hm-step), 1)); --dashy-cell: calc(var(--hm-room) / var(--hm-weeks) - var(--dashy-cell-gap));
+  --dashy-empty: var(--sb-soft); --dashy-surface: none; margin: 0 10px; color: var(--sb-fg);
+}
+.home .dashy-hm-side { width: 32px; }
+.home .dashy-hm-scroll { display: flex; flex-direction: column; align-items: flex-end; overflow: hidden; -webkit-mask-image: none !important; mask-image: none !important; }
+.home .dashy-hm-title { display: none; }
+.home .dashy-hm-wrap { margin: 0 0 18px; }
+.home .dashy-hm-cell { border-radius: 6px; }
+.home .dashy-hm-legend { gap: 6px 16px; }
+.home .dashy-hm-swatch { width: 14px; height: 14px; border-radius: 4px; }
+.home :is(.dashy-hm-mon, .dashy-hm-legend, .dashy-hm-side, .dashy-hm-side *) { font-size: 14px; color: var(--sb-fg-2); }
+.home .callout[data-callout="later"] > .callout-title { padding: 4px 10px; font: 600 15px/1.4 var(--sb-sans); color: var(--sb-fg); }
+.home .callout[data-callout="later"] > .callout-content { padding-top: 6px; }
+/* journal: day, what happened, hours in the heatmap's shade */
+.home .callout[data-callout-metadata="journal"] .bases-list-item-properties { grid-template-columns: 6.2em minmax(0, 1fr) auto; column-gap: 16px; align-items: center; padding: 11px 14px 12px 16px; }
+.home .callout[data-callout-metadata="journal"] .bases-list-item-properties::before { display: none; }
+.home .callout[data-callout-metadata="journal"] .bases-list-property:nth-child(1) { grid-area: 1 / 1; font-size: 15px; }
+.home .callout[data-callout-metadata="journal"] .bases-list-property:nth-child(3) { grid-area: 1 / 2; margin: 0; color: var(--sb-fg-2); font-size: 14px; line-height: 1.4; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.home .callout[data-callout-metadata="journal"] .bases-list-property:nth-child(5) { grid-area: 1 / 3; margin: 0; display: block; overflow: visible; }
+.home .heat { display: inline-flex; align-items: center; gap: 8px; color: var(--sb-fg); font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.home .heat::after { content: ""; width: 14px; height: 14px; border-radius: 4px; background: #3fc9b4; }
+.home .heat.h3::after { opacity: 0.72; } .home .heat.h2::after { opacity: 0.46; } .home .heat.h1::after { opacity: 0.22; }
+
+/* no frame around a panel when you point at it; the edit button still shows */
+.home.markdown-source-view .cm-embed-block, .home.markdown-source-view .cm-embed-block:hover { box-shadow: none !important; border-color: transparent !important; outline: none !important; }
+/* spacing in Live Preview: Obsidian adds empty lines between blocks */
+.home .bases-list-item .bases-rendered-value, .home .bases-list-item .internal-link { font-size: inherit; line-height: inherit; }
+.home .bases-table-container, .home .bases-view { --bases-table-border-color: var(--nl-line); --background-modifier-border: var(--nl-line); --table-border-color: var(--nl-line); }
+.home.markdown-source-view .cm-sizer { padding-top: 0; }
+.home.markdown-source-view .cm-content > .cm-line:not(.HyperMD-header):not(.HyperMD-codeblock):has(> br:only-child) { line-height: 12px; min-height: 0; padding-block: 0; }
+.home.markdown-source-view .cm-content > .cm-embed-block { margin-block: 0 !important; }
+.home .cm-embed-block:has(.block-language-today) { overflow: visible; }
+
+/* ---------- Home on narrow panes and phones ---------- */
+.home .callout[data-callout="bays"] { container: bays / inline-size; }
+@container bays (max-width: 980px) { .home .callout[data-callout="bays"] > .callout-content { grid-template-columns: minmax(0, 1fr); } .home .callout[data-callout="bay"] { height: auto; } }
+.is-phone .home .block-language-today { font-size: 26px; }
+.is-phone .home .callout[data-callout="nav"] p { gap: 4px 18px; font-size: 16px; }
+.is-phone .home .callout[data-callout="nav"] a { padding: 7px 0; }
+.is-phone .home .key { margin: 6px 0 0; width: 100%; font-size: 14px; }
+.is-phone .home .key i { margin: 0 5px -2px 11px; }
+.is-phone .home .key i:first-child { margin-inline-start: 0; }
+.is-phone .home .unsure { font-size: 0; }
+.is-phone .home .unsure::before { content: "?"; font-size: 14px; }
+@container bays (max-width: 760px) { .home .tl { grid-template-columns: minmax(0, 1fr); row-gap: 18px; } .home .tl-title { margin-bottom: -10px; } }
+.is-phone .home .block-language-heatmap { --dashy-cell-gap: 4px; --hm-step: 27px; }
+.is-phone .home .callout[data-callout-metadata="journal"] .bases-list-item-properties { grid-template-columns: minmax(0, 1fr) auto; }
+.is-phone .home .callout[data-callout-metadata="journal"] .bases-list-property:nth-child(3) { grid-area: 2 / 1 / 3 / 3; margin-top: 3px; -webkit-line-clamp: 3; }
+.is-phone .home .callout[data-callout-metadata="journal"] .bases-list-property:nth-child(5) { grid-area: 1 / 2; }
+
+/* ---------- Sidebar: folder icons, quieter file types ---------- */
+.nav-folder-title[data-path] .nav-folder-title-content::before,
+.nav-file-title:is([data-path="Home.md"], [data-path="Today.md"], [data-path="Deadlines.md"], [data-path="My Map.canvas"]) .nav-file-title-content::before {
+  content: "";
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  margin-inline-end: 0.5em;
+  vertical-align: -0.13em;
+  background: var(--nl-accent);
+  opacity: 0.85;
+  -webkit-mask: var(--nl-icon, var(--nl-i-folder)) center / contain no-repeat;
+  mask: var(--nl-icon, var(--nl-i-folder)) center / contain no-repeat;
+}
+body { --nl-i-folder: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2224%22 height=%2224%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22 %3E%3Cpath d=%22M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z%22 /%3E%3C/svg%3E"); }
+.nav-folder-title[data-path="Projects"] { --nl-icon: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2224%22 height=%2224%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22 %3E%3Cpath d=%22M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5%22 /%3E%3Cpath d=%22M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09%22 /%3E%3Cpath d=%22M9 12a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.4 22.4 0 0 1-4 2z%22 /%3E%3Cpath d=%22M9 12H4s.55-3.03 2-4c1.62-1.08 5 .05 5 .05%22 /%3E%3C/svg%3E"); }
+.nav-folder-title[data-path="Journals"] { --nl-icon: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2224%22 height=%2224%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22 %3E%3Cpath d=%22M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4%22 /%3E%3Cpath d=%22M2 6h4%22 /%3E%3Cpath d=%22M2 10h4%22 /%3E%3Cpath d=%22M2 14h4%22 /%3E%3Cpath d=%22M2 18h4%22 /%3E%3Cpath d=%22M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z%22 /%3E%3C/svg%3E"); }
+.nav-folder-title[data-path="Life"] { --nl-icon: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2224%22 height=%2224%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22 %3E%3Cpath d=%22M10 2v2%22 /%3E%3Cpath d=%22M14 2v2%22 /%3E%3Cpath d=%22M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1%22 /%3E%3Cpath d=%22M6 2v2%22 /%3E%3C/svg%3E"); }
+.nav-folder-title[data-path="Mine"] { --nl-icon: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2224%22 height=%2224%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22 %3E%3Cpath d=%22M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2%22 /%3E%3Ccircle cx=%2212%22 cy=%227%22 r=%224%22 /%3E%3C/svg%3E"); }
+.nav-folder-title[data-path="Reference"] { --nl-icon: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2224%22 height=%2224%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22 %3E%3Cpath d=%22m16 6 4 14%22 /%3E%3Cpath d=%22M12 6v14%22 /%3E%3Cpath d=%22M8 8v12%22 /%3E%3Cpath d=%22M4 4v16%22 /%3E%3C/svg%3E"); }
+.nav-folder-title[data-path="Inbox"] { --nl-icon: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2224%22 height=%2224%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22 %3E%3Cpolyline points=%2222 12 16 12 14 15 10 15 8 12 2 12%22 /%3E%3Cpath d=%22M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11%22 /%3E%3C/svg%3E"); }
+.nav-folder-title[data-path="Projects/Master's 2027"] { --nl-icon: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2224%22 height=%2224%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22 %3E%3Cpath d=%22M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z%22 /%3E%3Cpath d=%22M22 10v6%22 /%3E%3Cpath d=%22M6 12.5V16a6 3 0 0 0 12 0v-3.5%22 /%3E%3C/svg%3E"); }
+.nav-folder-title[data-path="Inbox/Processed"] { --nl-icon: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2224%22 height=%2224%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22 %3E%3Crect width=%2220%22 height=%225%22 x=%222%22 y=%223%22 rx=%221%22 /%3E%3Cpath d=%22M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8%22 /%3E%3Cpath d=%22M10 12h4%22 /%3E%3C/svg%3E"); }
+.nav-file-title[data-path="Home.md"] { --nl-icon: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2224%22 height=%2224%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22 %3E%3Cpath d=%22M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8%22 /%3E%3Cpath d=%22M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z%22 /%3E%3C/svg%3E"); }
+.nav-file-title[data-path="Today.md"] { --nl-icon: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2224%22 height=%2224%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22 %3E%3Ccircle cx=%2212%22 cy=%2212%22 r=%224%22 /%3E%3Cpath d=%22M12 2v2%22 /%3E%3Cpath d=%22M12 20v2%22 /%3E%3Cpath d=%22m4.93 4.93 1.41 1.41%22 /%3E%3Cpath d=%22m17.66 17.66 1.41 1.41%22 /%3E%3Cpath d=%22M2 12h2%22 /%3E%3Cpath d=%22M20 12h2%22 /%3E%3Cpath d=%22m6.34 17.66-1.41 1.41%22 /%3E%3Cpath d=%22m19.07 4.93-1.41 1.41%22 /%3E%3C/svg%3E"); }
+.nav-file-title[data-path="Deadlines.md"] { --nl-icon: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2224%22 height=%2224%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22 %3E%3Cpath d=%22M16 2v3%22 /%3E%3Cpath d=%22M17 15.5v1.7l1 .625%22 /%3E%3Cpath d=%22M21 8.936V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.935%22 /%3E%3Cpath d=%22M3 9h9.873%22 /%3E%3Cpath d=%22M8 2v3%22 /%3E%3Ccircle cx=%2217%22 cy=%2217%22 r=%225%22 /%3E%3C/svg%3E"); }
+.nav-file-title[data-path="My Map.canvas"] { --nl-icon: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2224%22 height=%2224%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22 %3E%3Cpath d=%22M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z%22 /%3E%3Cpath d=%22M15 5.764v15%22 /%3E%3Cpath d=%22M9 3.236v15%22 /%3E%3C/svg%3E"); }
+
+/* ---------- Phone ---------- */
+body.is-mobile a.tag, body.is-mobile span.cm-hashtag { background-color: transparent; color: var(--text-muted); }

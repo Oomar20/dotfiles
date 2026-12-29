@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""Give AppImage launchers their real icon.
+
+AppImages don't install their icon, so hand-made launchers end up with a
+generic one (or none) in the dock. For every launcher in
+~/.local/share/applications that starts an AppImage and has a generic, missing
+or broken icon, this copies the icon out of the AppImage and points the
+launcher at it. Launchers with a working icon are left alone.
+
+It also adds StartupWMClass when it's missing and the launcher's file name
+doesn't match the window, so docks can pair the two.
+
+The AppImage is only read (with 7z), never run. --dry-run shows what it would do.
+Run by appimage-icons.path whenever a launcher or an AppImage changes.
+"""
+import glob, os, re, shlex, shutil, subprocess, sys, tempfile
+from pathlib import Path
+
+HOME = Path.home()
+DATA = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share")
+APPS = DATA / "applications"
+ICONS = DATA / "icons/hicolor"
+DRY = "--dry-run" in sys.argv
+SIZES = (16, 22, 24, 32, 36, 48, 64, 72, 96, 128, 192, 256, 512, 1024)
+GENERIC = re.compile(r"applications?-.*|.*-x-generic|system-run|exec|unknown|image-missing|appimage", re.I)
+
+
+def data_dirs():
+    dirs = [str(DATA), *(os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":"),
+            str(HOME / ".local/share/flatpak/exports/share"), "/var/lib/flatpak/exports/share"]
+    return [d for d in dict.fromkeys(dirs) if d]
+
+
+def icon_ok(name):
+    if not name or GENERIC.fullmatch(name):
+        return False
+    if name.startswith("/"):
+        return os.path.isfile(name)
+    n = glob.escape(re.sub(r"\.(png|svg|xpm)$", "", name))
+    return any(next(glob.iglob(f"{glob.escape(d)}/{at}/{n}.{ext}"), None)
+               for d in data_dirs() for ext in ("png", "svg", "xpm")
+               for at in ("icons/*/*/*", "icons", "pixmaps"))
+
+
+def main_group(text):
+    """(start, end) of the lines under [Desktop Entry], without its actions."""
+    m = re.search(r"^\[Desktop Entry\][ \t]*\n", text, re.M)
+    if not m:
+        return None
+    end = re.search(r"^\[", text[m.end():], re.M)
+    return m.end(), m.end() + end.start() if end else len(text)
+
+
+def get(group, key):
+    m = re.search(rf"^{key}[ \t]*=[ \t]*(.*?)[ \t]*$", group, re.M)
+    return m[1] if m else ""
+
+
+def put(group, key, value):
+    line = f"{key}={value}"
+    new, n = re.subn(rf"^{key}[ \t]*=.*$", lambda _: line, group, count=1, flags=re.M)
+    return new if n else f"{line}\n{group}"
+
+
+def appimage_of(command):
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return None
+    for w in words:
+        if w.lower().endswith(".appimage") and os.path.isfile(w):
+            return w
+    return None
+
+
+def unpack(appimage, to):
+    subprocess.run(["7z", "x", "-y", "-tsquashfs", f"-o{to}", "--", appimage, "*.desktop", ".DirIcon",
+                    "*.png", "*.svg", "usr/share/icons/*", "usr/share/pixmaps/*"],
+                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
+
+
+def picture(path, root):
+    """(extension, pixels) of an icon file, or None. Links may not leave root."""
+    real = Path(os.path.realpath(path))
+    if not real.is_relative_to(root) or not real.is_file():
+        return None
+    with open(real, "rb") as f:
+        head = f.read(4096)
+    if head.startswith(b"\x89PNG\r\n\x1a\n") and len(head) >= 24:
+        return "png", max(int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big"))
+    if b"<svg" in head:
+        return "svg", 0
+    return None
+
+
+def icons_in(root, name):
+    """{hicolor folder: file} for the app's icon inside an unpacked AppImage."""
+    found = {}
+
+    def add(path):
+        p = picture(path, root)
+        if p:
+            size = max((s for s in SIZES if s <= p[1]), default=16)
+            folder = "scalable" if p[0] == "svg" else f"{size}x{size}"
+            found.setdefault(folder, (Path(os.path.realpath(path)), p[0]))
+
+    if name:
+        n = glob.escape(re.sub(r"\.(png|svg)$", "", os.path.basename(name)))
+        for f in sorted(glob.glob(f"{glob.escape(str(root))}/usr/share/icons/hicolor/*/apps/{n}.*")):
+            add(f)
+        if not found:
+            for f in (*glob.glob(f"{glob.escape(str(root))}/{n}.*"),
+                      *glob.glob(f"{glob.escape(str(root))}/usr/share/pixmaps/{n}.*")):
+                add(f)
+    if not found:
+        add(root / ".DirIcon")
+    return found
+
+
+def write(path, text):
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    shutil.copymode(path, tmp)
+    os.replace(tmp, path)
+
+
+def fix(path):
+    """What was changed, or None when the launcher is fine."""
+    text = path.read_text(encoding="utf-8")
+    span = main_group(text)
+    if not span:
+        return None
+    group = text[span[0]:span[1]]
+    appimage = appimage_of(get(group, "Exec"))
+    if not appimage:
+        return None
+    bad_icon = not icon_ok(get(group, "Icon"))
+    no_class = not get(group, "StartupWMClass")
+    if not bad_icon and not no_class:
+        return None
+
+    done, new = [], group
+    with tempfile.TemporaryDirectory(prefix="appimage-icons-") as tmp:
+        root = Path(os.path.realpath(tmp))
+        unpack(appimage, root)
+        inner = ""
+        for d in sorted(root.glob("*.desktop")):
+            if picture(d, root) is None and Path(os.path.realpath(d)).is_relative_to(root):
+                t = d.read_text(encoding="utf-8", errors="replace")
+                s = main_group(t)
+                inner = t[s[0]:s[1]] if s else ""
+                break
+
+        if bad_icon:
+            icon = f"appimage-{path.stem}"
+            found = icons_in(root, get(inner, "Icon"))
+            if not found:
+                print(f"{path.name}: no icon found inside {appimage}", file=sys.stderr)
+            else:
+                if not DRY:
+                    for old in ICONS.glob(f"*/apps/{glob.escape(icon)}.*"):
+                        old.unlink()
+                    for folder, (src, ext) in found.items():
+                        to = ICONS / folder / "apps"
+                        to.mkdir(parents=True, exist_ok=True)
+                        shutil.copyfile(src, to / f"{icon}.{ext}")
+                done.append(f"icon {get(group, 'Icon') or '(none)'} -> {icon} ({len(found)} sizes)")
+                new = put(new, "Icon", icon)
+
+        wm = get(inner, "StartupWMClass")
+        if no_class and wm and wm.lower() != path.stem.lower():
+            done.append(f"window class {wm}")
+            new = put(new, "StartupWMClass", wm)
+
+    if not done:
+        return None
+    if not DRY:
+        # icons first, so the dock finds them when it sees the launcher change
+        subprocess.run(["gtk-update-icon-cache", "-q", "-f", "-t", str(ICONS)], check=False)
+        write(path, text[:span[0]] + new + text[span[1]:])
+    return ", ".join(done)
+
+
+def main():
+    if not shutil.which("7z"):
+        sys.exit("missing 7z (7zip package)")
+    failed = False
+    for path in sorted(APPS.glob("*.desktop")):
+        try:
+            did = fix(path)
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            print(f"{path.name}: {e}", file=sys.stderr)
+            failed = True
+            continue
+        if did:
+            print(f"{path.name}: {'would set ' if DRY else ''}{did}")
+    sys.exit(failed)
+
+
+main()

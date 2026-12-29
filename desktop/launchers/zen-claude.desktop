@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Zen (Claude)
+Comment=Separate Zen instance for Claude Code
+Exec=/usr/bin/flatpak run --branch=stable --arch=x86_64 --command=launch-script.sh app.zen_browser.zen --no-remote -P claude
+Icon=app.zen_browser.zen
+Categories=Network;WebBrowser;
+StartupNotify=true

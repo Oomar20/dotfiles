@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Laptop to TV, no internet needed.
+#
+#   tv            what is connected
+#   tv mirror     HDMI: same picture on both (already the default on plug-in)
+#   tv extend     HDMI: the TV is a second, separate screen
+#   tv sound      send sound to the TV (HDMI, or the wireless app while it is open)
+#   tv sound off  sound back to the laptop / headphones
+#   tv wireless   cast to a Miracast TV over Wi-Fi Direct
+set -euo pipefail
+hdmi=HDMI-A-1
+prev="${XDG_RUNTIME_DIR:-/tmp}/tv-previous-sound"
+
+rule() { hyprctl eval "hl.monitor({ output = \"$hdmi\", mode = \"1920x1080@60\", position = \"auto\", scale = 1, mirror = \"$1\" })"; }
+plugged() { grep -qx connected /sys/class/drm/card*-"$hdmi"/status; }
+need_cable() { plugged || { echo "No TV on the HDMI port. Check the cable and the TV's input." >&2; exit 1; }; }
+
+# "card profile" of the HDMI output that has a screen on it
+hdmi_profile() {
+    pactl -f json list cards | python3 -I -c '
+import json, sys
+best = None
+for c in json.load(sys.stdin):
+    for name, p in c["profiles"].items():
+        if "hdmi-stereo" in name and p.get("available") in (True, "yes"):
+            if best is None or p["priority"] > best[0]:
+                best = (p["priority"], c["name"], name)
+if best: print(best[1], best[2])'
+}
+active_profile() {
+    pactl -f json list cards | python3 -I -c '
+import json, sys
+for c in json.load(sys.stdin):
+    if c["name"] == sys.argv[1]: print(c["active_profile"])' "$1"
+}
+move_streams() { pactl list short sink-inputs | cut -f1 | while read -r i; do pactl move-sink-input "$i" "$1" || true; done; }
+
+case "${1:-status}" in
+    status)
+        if plugged; then echo "HDMI: TV connected"; else echo "HDMI: nothing connected"; fi
+        sleep 0.5; echo "Sound: $(pactl get-default-sink)"
+        ;;
+    mirror) need_cable; rule eDP-1 ;;
+    extend) need_cable; rule "" ;;
+    sound)
+        if [ "${2:-on}" = off ]; then
+            [ -f "$prev" ] || { echo "Sound was not switched to the TV."; exit 0; }
+            read -r card profile sink <"$prev"
+            if [ "$card" != - ]; then pactl set-card-profile "$card" "$profile"; sleep 1; fi
+            pactl set-default-sink "$sink" && move_streams "$sink"
+            rm -f "$prev"
+        elif ! plugged && sink=$(pactl list short sinks | cut -f2 | grep -m1 gnome_network_displays); then
+            [ -f "$prev" ] || echo "- - $(pactl get-default-sink)" >"$prev"
+            pactl set-default-sink "$sink" && move_streams "$sink"
+        else
+            need_cable
+            read -r card profile < <(hdmi_profile) || { echo "The TV is not offering sound over HDMI." >&2; exit 1; }
+            [ -f "$prev" ] || echo "$card $(active_profile "$card") $(pactl get-default-sink)" >"$prev"
+            pactl set-card-profile "$card" "$profile"
+            sleep 1
+            sink=$(pactl list short sinks | cut -f2 | grep -m1 hdmi)
+            pactl set-default-sink "$sink" && move_streams "$sink"
+        fi
+        sleep 0.5; echo "Sound: $(pactl get-default-sink)"
+        ;;
+    wireless) exec flatpak run org.gnome.NetworkDisplays ;;
+    *) sed -n '2,9s/^# \{0,1\}//p' "$0" ;;
+esac

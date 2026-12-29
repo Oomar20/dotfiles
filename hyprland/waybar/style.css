@@ -1,0 +1,194 @@
+* {
+    font-family: "JetBrainsMono Nerd Font", sans-serif;
+    font-size: 13px;
+    font-weight: bold;
+    border: none;
+    border-radius: 0;
+}
+
+/* ========================================================
+   THE ENTIRE BAR WINDOW TRANSITION
+   ======================================================== */
+window#waybar {
+    background-color: rgba(30, 30, 46, 0.65); /* Gorgeous glassmorphism */
+
+    /*
+       Bar height is 38px. Shifting up by -32px leaves a tiny 6px visual strip
+       at the top screen edge to catch hover events and prevent click blocking.
+    */
+    margin: -32px 10px 0 10px;
+
+    /* Smooth CSS transition on the margin */
+    transition: margin 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* On hover, slide the entire bar down into full view! */
+window#waybar:hover {
+    margin: 6px 10px 0 10px;
+    background-color: rgba(30, 30, 46, 0.85);
+}
+
+#clock {
+    font-size: 14px;
+    color: white;
+    padding: 4px 16px;
+    margin-top: 6px;
+    margin-bottom: 6px;
+    margin-left: 16px;
+    margin-right: 4px;
+}
+
+/* Center Section Workspaces */
+#workspaces {
+    background-color: rgba(49, 50, 68, 0.45);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    border-radius: 8px;
+    margin-top: 6px;
+    margin-bottom: 6px;
+    margin-left: 4px;
+    margin-right: 4px;
+    padding: 0 4px;
+}
+
+#workspaces button {
+    color: #a6adc8;
+    padding: 2px 8px;
+    margin: 3px 2px;
+    border-radius: 6px;
+    background: transparent;
+    transition: all 0.25s ease;
+}
+
+#workspaces button.active {
+    background-color: #cba6f7;
+    color: #11111b;
+}
+
+#workspaces button:hover {
+    color: #cdd6f4;
+    background-color: rgba(255, 255, 255, 0.08);
+}
+
+/* Right Section */
+
+/* 1. CPU  */
+#cpu {
+    background-color: rgba(203, 166, 247, 0.15);
+    border: 1px solid rgba(203, 166, 247, 0.3);
+    color: #cba6f7;
+    border-radius: 8px;
+    padding: 4px 16px;
+    margin-top: 6px;
+    margin-bottom: 6px;
+    margin-left: 3px;
+    margin-right: 3px;
+}
+
+/* 2. RAM  */
+#memory {
+    background-color: rgba(249, 226, 175, 0.15);
+    border: 1px solid rgba(249, 226, 175, 0.3);
+    color: #f9e2af;
+    border-radius: 8px;
+    padding: 4px 16px;
+    margin-top: 6px;
+    margin-bottom: 6px;
+    margin-left: 3px;
+    margin-right: 3px;
+}
+
+/* 3. Network/Wi-Fi */
+#network {
+    background-color: rgba(166, 227, 161, 0.15);
+    border: 1px solid rgba(166, 227, 161, 0.3);
+    color: #a6e3a1;
+    border-radius: 8px;
+    padding: 4px 16px;
+    margin-top: 6px;
+    margin-bottom: 6px;
+    margin-left: 3px;
+    margin-right: 3px;
+}
+
+/* 4. Audio Volume */
+#pulseaudio {
+    background-color: rgba(137, 180, 250, 0.15);
+    border: 1px solid rgba(137, 180, 250, 0.3);
+    color: #89b4fa;
+    border-radius: 8px;
+    padding: 4px 16px;
+    margin-top: 6px;
+    margin-bottom: 6px;
+    margin-left: 3px;
+    margin-right: 16px;
+}
+
+/* 5. YouTube Music Player */
+#custom-ytmusic,
+#custom-ytmusic label {
+    background-color: rgba(245, 194, 231, 0.15);
+    color: #f5c2e7;
+}
+
+#custom-ytmusic {
+    border: 1px solid rgba(245, 194, 231, 0.3);
+    border-radius: 8px;
+    padding: 3px 14px;
+    margin-top: 6px;
+    margin-bottom: 6px;
+    margin-left: 3px;
+    margin-right: 3px;
+    transition: all 0.25s ease;
+    min-width: 0;
+}
+
+#custom-ytmusic label {
+    padding: 0;
+    margin: 0;
+}
+
+#custom-ytmusic:hover {
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+}
+
+#custom-ytmusic-prev,
+#custom-ytmusic-next,
+#custom-ytmusic-shuffle,
+#custom-ytmusic-volume {
+    background-color: rgba(245, 194, 231, 0.12);
+    color: #f5c2e7;
+    border: 1px solid rgba(245, 194, 231, 0.24);
+    border-radius: 8px;
+    padding: 3px 10px;
+    margin-top: 6px;
+    margin-bottom: 6px;
+    transition: all 0.2s ease;
+}
+
+#custom-ytmusic-prev {
+    margin-left: 3px;
+    margin-right: 0;
+}
+
+#custom-ytmusic-next {
+    margin-left: 0;
+    margin-right: 3px;
+}
+
+#custom-ytmusic-shuffle {
+    margin-left: 0;
+    margin-right: 3px;
+}
+
+#custom-ytmusic-volume {
+    margin-left: 0;
+    margin-right: 3px;
+}
+
+#custom-ytmusic-prev:hover,
+#custom-ytmusic-next:hover,
+#custom-ytmusic-shuffle:hover,
+#custom-ytmusic-volume:hover {
+    background-color: rgba(245, 194, 231, 0.2);
+    border-color: rgba(245, 194, 231, 0.4);
+}

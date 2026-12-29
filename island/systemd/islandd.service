@@ -1,0 +1,10 @@
+[Unit]
+Description=Island helper daemon (islandd)
+PartOf=island-session.target
+After=island-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -I %h/Code/island/daemon/islandd.py
+Restart=on-failure
+RestartSec=2

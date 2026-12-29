@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+ACTION="${1:-}"
+NOTIFY_ID_FILE="${XDG_RUNTIME_DIR:-/tmp}/volume-osd.notify-id"
+SINK="@DEFAULT_AUDIO_SINK@"
+
+usage() {
+  printf 'Usage: %s {up|down|mute}\n' "${0##*/}" >&2
+  exit 2
+}
+
+get_notification_id() {
+  local id=""
+
+  if [ -f "$NOTIFY_ID_FILE" ]; then
+    id="$(cat "$NOTIFY_ID_FILE" 2>/dev/null || true)"
+  fi
+
+  if [[ "$id" =~ ^[0-9]+$ ]]; then
+    printf '%s' "$id"
+  fi
+}
+
+read_volume_state() {
+  local status volume percent
+
+  status="$(wpctl get-volume "$SINK")"
+  volume="$(awk '/Volume:/ { print $2 }' <<<"$status")"
+  percent="$(awk -v vol="${volume:-0}" 'BEGIN { printf "%.0f", vol * 100 }')"
+
+  if grep -q '\[MUTED\]' <<<"$status"; then
+    printf 'Muted'
+  else
+    printf '%s%%' "$percent"
+  fi
+}
+
+send_notification() {
+  local id summary body new_id
+
+  id="$(get_notification_id)"
+  summary="$1"
+  body="$2"
+
+  if [ -n "$id" ]; then
+    new_id="$(notify-send -p -r "$id" -t 2000 -a "Volume" "$summary" "$body")"
+  else
+    new_id="$(notify-send -p -t 2000 -a "Volume" "$summary" "$body")"
+  fi
+
+  printf '%s\n' "$new_id" > "$NOTIFY_ID_FILE"
+}
+
+case "$ACTION" in
+  up)
+    wpctl set-volume -l 1 "$SINK" 5%+
+    ;;
+  down)
+    wpctl set-volume "$SINK" 5%-
+    ;;
+  mute)
+    wpctl set-mute "$SINK" toggle
+    ;;
+  *)
+    usage
+    ;;
+esac
+
+send_notification "Volume" "$(read_volume_state)"

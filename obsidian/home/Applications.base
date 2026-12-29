@@ -1,0 +1,161 @@
+filters:
+  and:
+    - or:
+        - type == "application"
+        - type == "application-file"
+    - file.inFolder("Projects/Master's 2027")
+formulas:
+  tag: html("<span class='tag " + if(formula.days_left < 0 || status == "Preparing", "y", if(status == "Submitted", "g", "w")) + "'><b>" + date(deadline).format("D MMM") + "</b> " + if(formula.days_left == 0, "today", if(formula.days_left < 0, (0 - formula.days_left).toString() + " days late", if(formula.days_left == 1, "1 day", formula.days_left.toString() + " days"))) + if(checked, "", "<span class='unsure'>, verify</span>") + "</span>")
+  days_left: if(deadline, (date(deadline) - today()).days, "")
+  when: if(deadline, date(deadline).format("D MMM YYYY") + if(formula.days_left < 0, ", passed", if(formula.days_left == 0, ", today", ", " + formula.days_left.toString() + " days")) + if(checked, "", ", verify"), "no date")
+  window: if(opens, if(date(opens) > today(), "opens " + date(opens).format("D MMM"), "open"), "")
+properties:
+  file.name:
+    displayName: University
+  note.programme:
+    displayName: Programme
+  note.country:
+    displayName: Country
+  note.status:
+    displayName: Status
+  note.deadline_for:
+    displayName: Deadline for
+  note.chance:
+    displayName: Chance
+  note.fee:
+    displayName: Fee to apply
+  note.tuition:
+    displayName: Tuition a year
+  note.next:
+    displayName: Next step
+  formula.when:
+    displayName: Deadline
+  formula.window:
+    displayName: Window
+views:
+  - type: kanban
+    name: Board
+    filters:
+      and:
+        - type == "application"
+    groupBy:
+      property: note.status
+      direction: ASC
+    groupOrder:
+      - Researching
+      - Preparing
+      - Submitted
+      - Result
+      - Dropped
+    order:
+      - file.name
+      - programme
+      - formula.when
+      - next
+    sort:
+      - property: deadline
+        direction: ASC
+      - property: file.name
+        direction: ASC
+  - type: table
+    name: By deadline
+    filters:
+      and:
+        - type == "application"
+        - status != "Result"
+        - status != "Dropped"
+    order:
+      - file.name
+      - programme
+      - formula.when
+      - deadline_for
+      - status
+      - next
+    sort:
+      - property: deadline
+        direction: ASC
+      - property: file.name
+        direction: ASC
+    columnSize:
+      file.name: 150
+      note.programme: 260
+      formula.when: 230
+      note.deadline_for: 260
+      note.status: 110
+      note.next: 340
+  - type: table
+    name: By country
+    filters:
+      and:
+        - type == "application"
+        - status != "Dropped"
+    groupBy:
+      property: note.country
+      direction: ASC
+    order:
+      - file.name
+      - programme
+      - status
+      - formula.window
+      - formula.when
+      - chance
+      - fee
+      - tuition
+    sort:
+      - property: deadline
+        direction: ASC
+    columnSize:
+      file.name: 150
+      note.programme: 260
+      formula.when: 230
+      note.chance: 220
+      note.tuition: 260
+  - type: table
+    name: Next 60 days
+    filters:
+      and:
+        - type == "application"
+        - status != "Result"
+        - status != "Dropped"
+        - deadline >= today()
+        - deadline <= today() + "60 days"
+    order:
+      - file.name
+      - formula.when
+      - next
+    sort:
+      - property: deadline
+        direction: ASC
+      - property: file.name
+        direction: ASC
+    columnSize:
+      file.name: 150
+      formula.when: 230
+  - type: table
+    name: Dropped
+    filters:
+      and:
+        - type == "application"
+        - status == "Dropped"
+    order:
+      - file.name
+      - programme
+      - next
+  - type: list
+    name: Strips
+    filters:
+      and:
+        - status != "Result"
+        - status != "Dropped"
+        - deadline >= today() - "7 days"
+        - note["via"].isEmpty()
+    order:
+      - file.name
+      - formula.tag
+      - next
+    sort:
+      - property: deadline
+        direction: ASC
+      - property: file.name
+        direction: ASC
+    limit: 7

@@ -1,0 +1,11 @@
+[Unit]
+Description=Memory-budgeted heavy workloads
+
+[Slice]
+MemoryHigh=6G
+MemoryMax=8G
+MemorySwapMax=1G
+CPUWeight=25
+ManagedOOMMemoryPressure=kill
+ManagedOOMMemoryPressureLimit=40%
+ManagedOOMMemoryPressureDurationSec=10s

@@ -1,0 +1,25 @@
+#
+# /etc/fstab
+# Created by anaconda on Fri Jul  3 20:30:39 2026
+#
+# Accessible filesystems, by reference, are maintained under '/dev/disk/'.
+# See man pages fstab(5), findfs(8), mount(8) and/or blkid(8) for more info.
+#
+# After editing this file, run 'systemctl daemon-reload' to update systemd
+# units generated from this file.
+#
+UUID=abfdd899-a032-46ac-8b33-c5d8d8e2d518 / btrfs subvol=root,compress=zstd:1 0 0
+UUID=851364a0-9237-4165-b3d8-f8578e713908 /boot ext4 defaults 1 2
+UUID=F6A5-B780 /boot/efi vfat umask=0077,shortname=winnt 0 2
+UUID=1CE07298E07277BA /mnt/windows ntfs3 rw,uid=1000,gid=1000,umask=022,nofail,x-systemd.automount,x-systemd.device-timeout=5s,x-systemd.mount-timeout=10s 0 0
+#UUID=087E5CEF7E5CD6D2 /mnt/storage ntfs3 defaults,nofail,uid=1000,gid=1000 0 0
+UUID=087E5CEF7E5CD6D2 /mnt/storage ntfs3 rw,uid=1000,gid=1000,umask=022,nofail,x-systemd.automount,x-systemd.device-timeout=5s,x-systemd.mount-timeout=10s 0 0
+
+# Keep Windows-shared game files on NTFS; use Btrfs for Linux Proton data and shader caches.
+/mnt/linuxstorage/games/steam/linux-data/steam-games/compatdata /mnt/storage/Games/Steam\040Games/steamapps/compatdata none bind,nofail,x-systemd.requires=/mnt/storage,x-systemd.requires=/mnt/linuxstorage 0 0
+/mnt/linuxstorage/games/steam/linux-data/steam-games/shadercache /mnt/storage/Games/Steam\040Games/steamapps/shadercache none bind,nofail,x-systemd.requires=/mnt/storage,x-systemd.requires=/mnt/linuxstorage 0 0
+/mnt/linuxstorage/games/steam/linux-data/games-steamlibrary/compatdata /mnt/storage/Games/SteamLibrary/steamapps/compatdata none bind,nofail,x-systemd.requires=/mnt/storage,x-systemd.requires=/mnt/linuxstorage 0 0
+/mnt/linuxstorage/games/steam/linux-data/games-steamlibrary/shadercache /mnt/storage/Games/SteamLibrary/steamapps/shadercache none bind,nofail,x-systemd.requires=/mnt/storage,x-systemd.requires=/mnt/linuxstorage 0 0
+/mnt/linuxstorage/games/steam/linux-data/root-steamlibrary/compatdata /mnt/storage/SteamLibrary/steamapps/compatdata none bind,nofail,x-systemd.requires=/mnt/storage,x-systemd.requires=/mnt/linuxstorage 0 0
+/mnt/linuxstorage/games/steam/linux-data/root-steamlibrary/shadercache /mnt/storage/SteamLibrary/steamapps/shadercache none bind,nofail,x-systemd.requires=/mnt/storage,x-systemd.requires=/mnt/linuxstorage 0 0
+UUID=e52a2865-fe88-4542-bd50-b660bf3cf56e /mnt/linuxstorage ext4 defaults,noatime,nofail 0 2

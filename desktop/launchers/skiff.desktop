@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Skiff
+Comment=Light client for the Claude Code CLI
+Exec=/home/Omar/.local/bin/skiff
+Icon=skiff
+Terminal=false
+Categories=Development;
+StartupWMClass=skiff

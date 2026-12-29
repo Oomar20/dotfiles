@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Island
+Comment=Hyprland with the Island shell (separate profile)
+Exec=/home/Omar/.local/bin/island-session
+TryExec=/home/Omar/.local/bin/island-session
+Type=Application
+DesktopNames=Hyprland
+Keywords=tiling;wayland;compositor;island;

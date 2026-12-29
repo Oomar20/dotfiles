@@ -1,0 +1,116 @@
+# <path in this repo>  <path under your home folder>
+# A trailing slash means the whole folder. dotfiles.sh reads this list.
+
+island/                                 Code/island/
+island-settings.json                    .local/state/island/settings.json
+
+hyprland/hypr/hyprland.lua              .config/hypr/hyprland.lua
+hyprland/hypr/hyprpaper.conf            .config/hypr/hyprpaper.conf
+hyprland/waybar/config.jsonc            .config/waybar/config.jsonc
+hyprland/waybar/style.css               .config/waybar/style.css
+hyprland/mako/config                    .config/mako/config
+hyprland/ytmusic/ytmusic.conf.sh        .config/ytmusic/ytmusic.conf.sh
+hyprland/ytmusic/ytmusic-ctl.sh         .config/ytmusic/ytmusic-ctl.sh
+hyprland/ytmusic/ytmusic-daemon.sh      .config/ytmusic/ytmusic-daemon.sh
+hyprland/ytmusic/ytmusic-refresh-playlist.sh .config/ytmusic/ytmusic-refresh-playlist.sh
+hyprland/ytmusic/ytmusic-status.sh      .config/ytmusic/ytmusic-status.sh
+hyprland/ytmusic/ytmusic-volume-status.sh .config/ytmusic/ytmusic-volume-status.sh
+hyprland/systemd/hyprland-session.target .config/systemd/user/hyprland-session.target
+
+scripts/bin/hypr-launch                 .local/bin/hypr-launch
+scripts/bin/hypr-launch-ws-daemon       .local/bin/hypr-launch-ws-daemon
+scripts/bin/volume-osd                  .local/bin/volume-osd
+scripts/bin/mute-focused                .local/bin/mute-focused
+scripts/bin/tv                          .local/bin/tv
+scripts/bin/heavy                       .local/bin/heavy
+scripts/bin/appimage-icons              .local/bin/appimage-icons
+scripts/bin/game-launchers              .local/bin/game-launchers
+scripts/bin/minecraft-discord-bridge    .local/bin/minecraft-discord-bridge
+scripts/bin/osu-discord-bridge          .local/bin/osu-discord-bridge
+scripts/bin/rofi-wifi-menu              .local/bin/rofi-wifi-menu
+scripts/systemd/heavy.slice             .config/systemd/user/heavy.slice
+scripts/systemd/heavy.slice.d/99-memory-pressure.conf .config/systemd/user/heavy.slice.d/99-memory-pressure.conf
+scripts/systemd/appimage-icons.path     .config/systemd/user/appimage-icons.path
+scripts/systemd/appimage-icons.service  .config/systemd/user/appimage-icons.service
+scripts/systemd/game-launchers.path     .config/systemd/user/game-launchers.path
+scripts/systemd/game-launchers.service  .config/systemd/user/game-launchers.service
+scripts/systemd/minecraft-discord-bridge.service .config/systemd/user/minecraft-discord-bridge.service
+
+obsidian/settings/app.json              Obsidian/Notes/.obsidian/app.json
+obsidian/settings/appearance.json       Obsidian/Notes/.obsidian/appearance.json
+obsidian/settings/community-plugins.json Obsidian/Notes/.obsidian/community-plugins.json
+obsidian/settings/core-plugins.json     Obsidian/Notes/.obsidian/core-plugins.json
+obsidian/settings/daily-notes.json      Obsidian/Notes/.obsidian/daily-notes.json
+obsidian/settings/graph.json            Obsidian/Notes/.obsidian/graph.json
+obsidian/settings/hotkeys.json          Obsidian/Notes/.obsidian/hotkeys.json
+obsidian/settings/iconize.json          Obsidian/Notes/.obsidian/plugins/obsidian-icon-folder/data.json
+obsidian/snippets/                      Obsidian/Notes/.obsidian/snippets/
+obsidian/home/Home.md                   Obsidian/Notes/Home.md
+obsidian/home/panels.md                 Obsidian/Notes/Reference/Home panels.md
+obsidian/home/Journal.base              Obsidian/Notes/Reference/Journal.base
+obsidian/home/Projects.base             Obsidian/Notes/Projects/Projects.base
+obsidian/home/Applications.base         Obsidian/Notes/Projects/Master's 2027/Applications.base
+obsidian/home-design/DESIGN.md          Claude/design-workflow/obsidian-home/DESIGN.md
+obsidian/home-design/home.css           Claude/design-workflow/obsidian-home/home.css
+obsidian/home-design/css.py             Claude/design-workflow/obsidian-home/css.py
+obsidian/journal/run.sh                 .local/share/claude-journal/run.sh
+obsidian/journal/extract.py             .local/share/claude-journal/extract.py
+obsidian/journal/icon.svg               .local/share/claude-journal/icon.svg
+obsidian/journal/systemd/claude-journal.service .config/systemd/user/claude-journal.service
+obsidian/journal/systemd/claude-journal.timer .config/systemd/user/claude-journal.timer
+obsidian/time-tracker/timelog.py        .local/share/time-tracker/timelog.py
+obsidian/time-tracker/systemd/awatcher.service .config/systemd/user/awatcher.service
+obsidian/time-tracker/systemd/timelog.service .config/systemd/user/timelog.service
+obsidian/time-tracker/systemd/timelog.timer .config/systemd/user/timelog.timer
+
+terminal/fish/config.fish               .config/fish/config.fish
+terminal/fish/fish_variables            .config/fish/fish_variables
+terminal/fish/conf.d/rustup.fish        .config/fish/conf.d/rustup.fish
+terminal/bash/bashrc                    .bashrc
+terminal/bash/bash_profile              .bash_profile
+terminal/bash/profile                   .profile
+terminal/kitty/kitty.conf               .config/kitty/kitty.conf
+terminal/ghostty/config.ghostty         .config/ghostty/config.ghostty
+terminal/fastfetch/config.jsonc         .config/fastfetch/config.jsonc
+terminal/git/gitconfig                  .gitconfig
+terminal/git/ignore                     .config/git/ignore
+
+desktop/gtk/gtkrc-2.0                   .gtkrc-2.0
+desktop/gtk/gtk-3.0/                    .config/gtk-3.0/
+desktop/gtk/gtk-4.0/                    .config/gtk-4.0/
+desktop/gtk/xsettingsd.conf             .config/xsettingsd/xsettingsd.conf
+desktop/kde/kdeglobals                  .config/kdeglobals
+desktop/kde/kwinrc                      .config/kwinrc
+desktop/kde/kglobalshortcutsrc          .config/kglobalshortcutsrc
+desktop/kde/plasma-appletsrc            .config/plasma-org.kde.plasma.desktop-appletsrc
+desktop/kde/dolphinrc                   .config/dolphinrc
+desktop/kde/arkrc                       .config/arkrc
+desktop/kde/kwriterc                    .config/kwriterc
+desktop/kde/kactivitymanagerd-logout.conf .config/systemd/user/plasma-kactivitymanagerd.service.d/logout.conf
+desktop/mimeapps.list                   .config/mimeapps.list
+desktop/user-dirs.dirs                  .config/user-dirs.dirs
+desktop/launchers/com.rustyfiles.linux.desktop .local/share/applications/com.rustyfiles.linux.desktop
+desktop/launchers/zen-claude.desktop    .local/share/applications/zen-claude.desktop
+desktop/launchers/osu.desktop           .local/share/applications/osu.desktop
+desktop/launchers/skiff.desktop         .local/share/applications/skiff.desktop
+desktop/launchers/zcode.desktop         .local/share/applications/zcode.desktop
+desktop/launchers/dopeiptv.desktop      .local/share/applications/dopeiptv.desktop
+desktop/launchers/lqseq.desktop         .local/share/applications/lqseq.desktop
+desktop/launchers/prismlauncher-linuxstorage.desktop .local/share/applications/prismlauncher-linuxstorage.desktop
+desktop/launchers/org.rustyfiles.FileManager1.service .local/share/dbus-1/services/org.rustyfiles.FileManager1.service
+desktop/icons/skiff.svg                 .local/share/icons/hicolor/scalable/apps/skiff.svg
+desktop/icons/rustyfiles.svg            .local/share/icons/hicolor/scalable/apps/rustyfiles.svg
+
+apps/zed/settings.json                  .config/zed/settings.json
+apps/zed/keymap.json                    .config/zed/keymap.json
+apps/rustyfiles/settings.toml           .config/rustyfiles/settings.toml
+apps/mangohud/MangoHud.conf             .config/MangoHud/MangoHud.conf
+apps/vesktop/settings.json              .config/vesktop/settings.json
+apps/claude/settings.json               .claude/settings.json
+apps/claude/skills/web-design/          .claude/skills/web-design/
+apps/claude/skills/humanizer/           .claude/skills/humanizer/
+
+wallpapers/chisha.jpeg                  Pictures/wallpapers/chisha.jpeg
+wallpapers/japan3.jpg                   Pictures/wallpapers/japan3.jpg
+wallpapers/roxy.jpg                     Pictures/wallpapers/roxy.jpg
+wallpapers/train-sideview.png           Pictures/wallpapers/train-sideview.png

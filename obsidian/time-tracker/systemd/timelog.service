@@ -1,0 +1,8 @@
+[Unit]
+Description=Sort tracked time into the Obsidian vault
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/share/time-tracker/timelog.py update
+Nice=10
+TimeoutStartSec=3min

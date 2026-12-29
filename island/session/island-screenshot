@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Area screenshot that keeps what was on screen when you pressed the key:
+# menus and tooltips that only show while the mouse hovers stay in the
+# picture. The whole screen is captured first, frozen on screen while you
+# drag out the area, then cut from that capture. Saved to
+# ~/Pictures/Screenshots and copied to the clipboard. Esc cancels.
+set -u
+dir=~/Pictures/Screenshots
+mkdir -p "$dir"
+out="$dir/Screenshot_$(date +%Y%m%d_%H%M%S).png"
+tmp=$(mktemp --suffix=.png)
+freeze=""
+cleanup() {
+    [ -n "$freeze" ] && kill "$freeze" 2>/dev/null
+    rm -f "$tmp"
+}
+trap cleanup EXIT
+
+grim "$tmp" || exit 1
+
+# the frozen picture over every screen while you choose
+hyprpicker -r -z -d -q >/dev/null 2>&1 &
+freeze=$!
+sleep 0.12
+
+area=$(slurp -d) || exit 0       # Esc: nothing saved
+kill "$freeze" 2>/dev/null; freeze=""
+
+# slurp gives "x,y wxh" in layout coordinates; grim's full capture starts
+# at the layout's top-left corner and uses the largest monitor scale
+read -r minx miny scale < <(hyprctl -j monitors | jq -r '"\([.[].x] | min) \([.[].y] | min) \([.[].scale] | max)"')
+read -r x y w h < <(echo "$area" | tr ',x' '  ')
+geom=$(awk -v x="$x" -v y="$y" -v w="$w" -v h="$h" -v mx="$minx" -v my="$miny" -v s="$scale" \
+    'BEGIN { printf "%dx%d+%d+%d", w*s+0.5, h*s+0.5, (x-mx)*s+0.5, (y-my)*s+0.5 }')
+
+magick "$tmp" -crop "$geom" +repage "$out" || exit 1
+wl-copy --type image/png < "$out"

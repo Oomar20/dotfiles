@@ -1,0 +1,352 @@
+#!/usr/bin/python3 -I
+"""Launch osu!(lazer) with its Discord Rich Presence under the verified osu! ID.
+
+Discord tracks `osu!.exe` under its verified app ID, but lazer reports Rich
+Presence under a different one, so one game shows up as two. This starts lazer
+with a private XDG_RUNTIME_DIR holding a relay socket, and rewrites the ID in
+lazer's handshake. No game files change, and only this osu! process is affected.
+
+Undo: point the Exec= line in ~/.local/share/applications/osu.desktop back at
+~/Applications/osu-lazer/AppRun (original entry kept in ~/.local/share/osu-bridge-backup/).
+"""
+import json
+import os
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+
+LAZER_ID = "1216669957799018608"
+VERIFIED_ID = "1402418239342120960"
+OP_HANDSHAKE = 0
+OP_FRAME = 1
+
+# Discord keeps a saved copy of Recent Activity that still marks the session as
+# live after the game closes. Reloading the app clears it. Set to False to stop.
+AUTO_RELOAD_DISCORD = True
+# Discord's servers take a few minutes to add a finished session; reloading
+# sooner fetches a list without it, so osu! vanishes until the next reload.
+RELOAD_DELAY_SECONDS = 300
+RELOAD_DISPATCH = (
+    'hl.dsp.send_shortcut({ mods = "CTRL", key = "R", window = "class:^(discord)$" })'
+)
+MAX_FRAME = 16 * 1024 * 1024
+
+# The verified ID has no artwork of its own, so lazer's image names would not
+# resolve. Send direct URLs to the same images from lazer's Discord app instead.
+ASSET_IDS = {
+    "osu_logo_lazer": "1252834872297259048",
+    "mode_0": "1216675677709795328",
+    "mode_1": "1216675679060623391",
+    "mode_2": "1216675677240037437",
+    "mode_3": "1216675677894475917",
+    "mode_custom": "1216675677043163167",
+}
+ASSET_URLS = {
+    name: f"https://cdn.discordapp.com/app-assets/{LAZER_ID}/{asset_id}.png?size=1024"
+    for name, asset_id in ASSET_IDS.items()
+}
+
+GAME = os.environ.get("OSU_BRIDGE_EXE") or os.path.expanduser(
+    "~/Applications/osu-lazer/usr/bin/osu!.exe"
+)
+REAL_RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+BRIDGE_DIR = os.path.join(REAL_RUNTIME, "osu-discord-bridge")
+BRIDGE_SOCK = os.path.join(BRIDGE_DIR, "discord-ipc-0")
+LOG_PATH = os.path.join(BRIDGE_DIR, "bridge.log")
+
+
+def log(message):
+    try:
+        with open(LOG_PATH, "a") as f:
+            f.write(f"{time.strftime('%H:%M:%S')} {message}\n")
+    except OSError:
+        pass
+
+
+def recv_exact(sock, size):
+    data = bytearray()
+    while len(data) < size:
+        chunk = sock.recv(size - len(data))
+        if not chunk:
+            return None
+        data += chunk
+    return bytes(data)
+
+
+def connect_discord():
+    for i in range(10):
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            sock.connect(os.path.join(REAL_RUNTIME, f"discord-ipc-{i}"))
+            return sock
+        except OSError:
+            sock.close()
+    return None
+
+
+def rewrite_handshake(payload):
+    try:
+        message = json.loads(payload)
+    except ValueError:
+        return payload
+    if not isinstance(message, dict) or message.get("client_id") != LAZER_ID:
+        return payload
+    message["client_id"] = VERIFIED_ID
+    log("handshake: rewrote lazer ID to verified osu! ID")
+    return json.dumps(message, separators=(",", ":")).encode()
+
+
+def rewrite_activity_assets(payload):
+    try:
+        message = json.loads(payload)
+    except ValueError:
+        return payload
+    if not isinstance(message, dict) or message.get("cmd") != "SET_ACTIVITY":
+        return payload
+    args = message.get("args")
+    activity = args.get("activity") if isinstance(args, dict) else None
+    assets = activity.get("assets") if isinstance(activity, dict) else None
+    if not isinstance(assets, dict):
+        return payload
+    changed = False
+    for field in ("large_image", "small_image"):
+        url = ASSET_URLS.get(assets.get(field))
+        if url:
+            assets[field] = url
+            changed = True
+    if not changed:
+        return payload
+    return json.dumps(message, separators=(",", ":"), ensure_ascii=False).encode()
+
+
+def shutdown_both(first, second):
+    for sock in (first, second):
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+
+def pump(source, target):
+    try:
+        while True:
+            chunk = source.recv(65536)
+            if not chunk:
+                break
+            target.sendall(chunk)
+    except OSError:
+        pass
+    shutdown_both(source, target)
+
+
+def pump_client_frames(client, upstream):
+    try:
+        while True:
+            header = recv_exact(client, 8)
+            if header is None:
+                break
+            opcode, length = struct.unpack("<II", header)
+            if length > MAX_FRAME:
+                log(f"dropped connection after oversized frame ({length} bytes)")
+                break
+            payload = recv_exact(client, length)
+            if payload is None:
+                break
+            if opcode == OP_FRAME:
+                payload = rewrite_activity_assets(payload)
+            upstream.sendall(struct.pack("<II", opcode, len(payload)) + payload)
+    except OSError:
+        pass
+    shutdown_both(client, upstream)
+
+
+def pump_discord_frames(upstream, client):
+    """Pass Discord's replies through unchanged, logging only errors."""
+    accepted = False
+    try:
+        while True:
+            header = recv_exact(upstream, 8)
+            if header is None:
+                break
+            _, length = struct.unpack("<II", header)
+            if length > MAX_FRAME:
+                log(f"dropped connection after oversized reply ({length} bytes)")
+                break
+            payload = recv_exact(upstream, length)
+            if payload is None:
+                break
+            client.sendall(header + payload)
+            try:
+                message = json.loads(payload)
+            except ValueError:
+                continue
+            if not isinstance(message, dict):
+                continue
+            if message.get("evt") == "ERROR":
+                data = message.get("data")
+                data = data if isinstance(data, dict) else {}
+                log(f"discord error for {message.get('cmd')}: {data.get('code')} {data.get('message')}")
+            elif message.get("cmd") == "SET_ACTIVITY" and not accepted:
+                accepted = True
+                log("discord accepted the activity")
+    except OSError:
+        pass
+    shutdown_both(upstream, client)
+
+
+def handle_client(client):
+    upstream = None
+    try:
+        header = recv_exact(client, 8)
+        if header is None:
+            return
+        opcode, length = struct.unpack("<II", header)
+        if length > MAX_FRAME:
+            log(f"dropped oversized first frame ({length} bytes)")
+            return
+        payload = recv_exact(client, length)
+        if payload is None:
+            return
+        if opcode == OP_HANDSHAKE:
+            payload = rewrite_handshake(payload)
+
+        upstream = connect_discord()
+        if upstream is None:
+            log("Discord is not running; lazer will retry")
+            return
+        upstream.sendall(struct.pack("<II", opcode, len(payload)) + payload)
+
+        back = threading.Thread(target=pump_discord_frames, args=(upstream, client), daemon=True)
+        back.start()
+        pump_client_frames(client, upstream)
+        back.join()
+    except OSError as error:
+        log(f"connection error: {error}")
+    finally:
+        client.close()
+        if upstream is not None:
+            upstream.close()
+
+
+def serve(server):
+    while True:
+        try:
+            client, _ = server.accept()
+        except OSError:
+            return
+        threading.Thread(target=handle_client, args=(client,), daemon=True).start()
+
+
+def bridge_running():
+    probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        probe.connect(BRIDGE_SOCK)
+        return True
+    except OSError:
+        return False
+    finally:
+        probe.close()
+
+
+def prepare_runtime_dir():
+    """Mirror the real runtime dir with symlinks, so audio and display still work."""
+    os.makedirs(BRIDGE_DIR, mode=0o700, exist_ok=True)
+    for name in os.listdir(BRIDGE_DIR):
+        path = os.path.join(BRIDGE_DIR, name)
+        if os.path.islink(path):
+            os.unlink(path)
+    for name in os.listdir(REAL_RUNTIME):
+        if name.startswith("discord-ipc-") or name == "osu-discord-bridge":
+            continue
+        os.symlink(os.path.join(REAL_RUNTIME, name), os.path.join(BRIDGE_DIR, name))
+
+
+def discord_is_using_audio():
+    """True if Discord has an audio stream (a call), or if we cannot tell."""
+    try:
+        result = subprocess.run(["pw-dump"], capture_output=True, timeout=10, check=True)
+        nodes = json.loads(result.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return True
+    for node in nodes:
+        props = (node.get("info") or {}).get("props") or {}
+        if not str(props.get("media.class", "")).startswith("Stream/"):
+            continue
+        names = " ".join(
+            str(props.get(key, ""))
+            for key in ("application.name", "application.process.binary", "node.name")
+        )
+        if "discord" in names.lower():
+            return True
+    return False
+
+
+def reload_discord():
+    if not AUTO_RELOAD_DISCORD:
+        return
+    time.sleep(RELOAD_DELAY_SECONDS)
+    if bridge_running():
+        log("skipped Discord reload: osu! was reopened")
+        return
+    if discord_is_using_audio():
+        log("skipped Discord reload: Discord is in a call or audio state is unknown")
+        return
+    try:
+        # Hyprland's Lua config takes dispatches as Lua; hyprctl exits 0 even
+        # when the dispatch fails, so check its output instead.
+        result = subprocess.run(
+            ["hyprctl", "dispatch", RELOAD_DISPATCH],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        output = (result.stdout + result.stderr).strip()
+        if result.returncode == 0 and output == "ok":
+            log("reloaded Discord")
+        else:
+            log(f"could not reload Discord: {output or result.returncode}")
+    except (OSError, subprocess.SubprocessError) as error:
+        log(f"could not reload Discord: {error}")
+
+
+def main():
+    os.makedirs(BRIDGE_DIR, mode=0o700, exist_ok=True)
+    env = dict(os.environ, XDG_RUNTIME_DIR=BRIDGE_DIR)
+
+    # A second launch only hands off to the running game, so reuse its relay.
+    if bridge_running():
+        return subprocess.call([GAME, *sys.argv[1:]], env=env)
+
+    prepare_runtime_dir()
+    try:
+        os.unlink(BRIDGE_SOCK)
+    except FileNotFoundError:
+        pass
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    server.bind(BRIDGE_SOCK)
+    os.chmod(BRIDGE_SOCK, 0o600)
+    server.listen()
+    threading.Thread(target=serve, args=(server,), daemon=True).start()
+    log("relay started")
+
+    game = subprocess.Popen([GAME, *sys.argv[1:]], env=env)
+    for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(signum, lambda sig, _frame: game.send_signal(sig))
+    code = game.wait()
+
+    server.close()
+    try:
+        os.unlink(BRIDGE_SOCK)
+    except FileNotFoundError:
+        pass
+    log(f"game exited with code {code}")
+    reload_discord()
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

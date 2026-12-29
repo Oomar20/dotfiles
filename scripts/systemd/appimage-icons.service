@@ -1,0 +1,12 @@
+[Unit]
+Description=Give AppImage launchers their real icon
+
+[Service]
+Type=oneshot
+# let a burst of changes or a copy in progress settle
+ExecStartPre=/usr/bin/sleep 3
+ExecStart=%h/.local/bin/appimage-icons
+Nice=10
+
+[Install]
+WantedBy=default.target

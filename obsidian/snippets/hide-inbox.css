@@ -1,0 +1,4 @@
+/* Hide the Inbox folder in the file list on desktop. It stays visible on phones. */
+body:not(.is-mobile) .nav-folder:has(> .nav-folder-title[data-path="Inbox"]) {
+  display: none;
+}

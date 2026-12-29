@@ -1,0 +1,13 @@
+[Unit]
+Description=Claude morning journal for the Obsidian vault
+StartLimitIntervalSec=6h
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/share/claude-journal/run.sh
+Nice=10
+TimeoutStartSec=30min
+Restart=on-failure
+RestartSec=20min
