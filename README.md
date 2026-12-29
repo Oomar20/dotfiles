@@ -101,15 +101,8 @@ Install Fedora, clone this repo to `~/Code/dotfiles`, and run these from inside 
 
 ### Obsidian
 
-The notes are not in this repo. They sync with Syncthing. Let the vault finish syncing to `~/Obsidian/Notes` before you restore the `obsidian` group, then:
+The vault syncs with Syncthing. Let it finish syncing to `~/Obsidian/Notes` before you restore the `obsidian` group, then:
 
 1. Install the Things theme and the Iconize and Dashy plugins. The settings expect all three.
 2. Put `prompt.md` back in `~/.local/share/claude-journal/`, sign in to Claude Code, and run `systemctl --user enable --now claude-journal.timer`.
 3. Put `rules.toml` back in `~/.local/share/time-tracker/`, install [awatcher](https://github.com/2e3s/awatcher) with its bundled ActivityWatch server to `~/.local/bin`, and enable `awatcher.service` and `timelog.timer`.
-
-## Left out
-
-- Passwords, tokens, SSH keys, browser profiles and app logins
-- Notes, calendar entries, to-dos and screen time
-- `prompt.md` (journal job), `rules.toml` (time tracker) and `~/.claude/CLAUDE.md`, because they describe personal projects. Back these up somewhere else.
-- The music playlist link and Island's location, which `dotfiles.sh save` removes
