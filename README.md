@@ -33,17 +33,15 @@ The configs and scripts from my Fedora 44 laptop (HP Pavilion Gaming, NVIDIA). I
 
 ## Save changes
 
-The live configs are copied here. After changing something on the laptop:
+`dotfiles-sync.timer` copies the live configs here every evening at 21:00, then commits and pushes what changed. It holds back a file if the changes look private, such as a key, a password, an email or server address, or a word listed in `~/.config/dotfiles/private-words.txt`, and shows a notification.
+
+To do the same right away:
 
 ```bash
-./dotfiles.sh diff
-./dotfiles.sh save
-git add -A
-git commit -m "Update configs"
-git push
+./dotfiles.sh sync
 ```
 
-To track another file, add a line to `files.txt`.
+If a held file is fine to publish, run `./dotfiles.sh save` and commit it yourself. To track another file, add a line to `files.txt`.
 
 ## Set up a new laptop
 
@@ -86,6 +84,12 @@ Install Fedora, clone this repo to `~/Code/dotfiles`, and run these from inside 
 
    ```bash
    wget -P ~/Pictures/wallpapers -i wallpapers/wallhaven.txt
+   ```
+
+7. Once the configs look right, turn on the evening save. Doing this earlier would replace the files in this repo with a new system's defaults.
+
+   ```bash
+   systemctl --user enable --now dotfiles-sync.timer
    ```
 
 ### By hand
