@@ -421,7 +421,18 @@ def logical_today():
     return (datetime.now() - timedelta(hours=DAY_START)).date()
 
 
+def wait_for_tracker(seconds=30):
+    """At login the timer fires a few seconds before the tracker is up."""
+    end = time.time() + seconds
+    while time.time() < end:
+        try:
+            return get("buckets/")
+        except OSError:
+            time.sleep(1)
+
+
 def update():
+    wait_for_tracker()
     watch()
     found, claude, today = buckets(), Claude(), logical_today()
     first = max(START, today - timedelta(days=REDO_DAYS))
