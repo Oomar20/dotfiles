@@ -12,6 +12,10 @@ was active at that moment, then move the window there. Launches are, in order:
   4. process  anything else (Lutris games, commands typed in a terminal):
               the moment the window's process started.
 
+hyprland.lua ("Open where you launched it") uses the same rules to place most
+windows before they show, with the launches this daemon writes to a small file.
+What it can't tell in time is moved from here, after the window has opened.
+
 Needs misc.initial_workspace_tracking = 0. Hyprland's own tracking gives
 everything started from the Island shell the shell's workspace (1).
 """
@@ -19,6 +23,7 @@ import fcntl
 import json
 import os
 import re
+import select
 import socket
 import subprocess
 import sys
@@ -35,6 +40,7 @@ runtime = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
 sig = os.environ["HYPRLAND_INSTANCE_SIGNATURE"]
 sock_path = f"{runtime}/hypr/{sig}/.socket2.sock"
 launch_log = f"{runtime}/hypr-launch-{sig}.log"
+state_file = f"{runtime}/hypr-launch-state-{sig}"
 STEAM_LOG = os.path.expanduser("~/.steam/root/logs/console_log.txt")
 
 # Words in a launch command that don't identify the app.
@@ -178,6 +184,13 @@ class Launch:
             return True
         return now - self.last_close <= LATER_WINDOWS and now - self.time <= FIRST_WINDOW * 2
 
+    def until(self):
+        """The moment accepts() stops being true."""
+        if not self.opened:
+            return self.time + FIRST_WINDOW
+        return max(self.time + LATER_WINDOWS,
+                   min(self.last_close + LATER_WINDOWS, self.time + FIRST_WINDOW * 2))
+
 
 launches = {}   # key -> Launch
 windows = {}    # window address -> [keys]
@@ -187,6 +200,29 @@ def launch(key, ws, when):
     if key not in launches:
         launches[key] = Launch(ws() if callable(ws) else ws, when)
     return key
+
+
+published = None
+
+
+def publish():
+    """Write the launches down for hyprland.lua: key, workspace, valid until."""
+    global published
+    lines = []
+    for (kind, *ident), l in launches.items():
+        if kind == "tag":
+            key = f"tag:{ident[0]}:{ident[1]}"
+        elif kind in ("game", "process"):
+            key = f"{kind}:{ident[0]}"
+        else:
+            continue
+        lines.append(f"{key} {max(l.ws or 0, 0)} {int(l.until())}\n")
+    text = "".join(lines)
+    if text != published:
+        with open(state_file + ".new", "w", opener=lambda p, f: os.open(p, f, 0o600)) as f:
+            f.write(text)
+        os.replace(state_file + ".new", state_file)
+        published = text
 
 
 def handoff_key(pid, cls):
@@ -251,6 +287,39 @@ def game_key(pid):
     return None
 
 
+class SteamLog:
+    """Notices a game when Steam starts it, before it has a window."""
+    def __init__(self):
+        self.pos = self.size()
+
+    @staticmethod
+    def size():
+        try:
+            return os.stat(STEAM_LOG).st_size
+        except OSError:
+            return 0
+
+    def check(self):
+        size = self.size()
+        if size == self.pos:
+            return
+        start = self.pos if size > self.pos else 0
+        try:
+            with open(STEAM_LOG, "rb") as f:
+                f.seek(start)
+                new = f.read(size - start)
+        except OSError:
+            return
+        # leave a half-written line for next time
+        new = new[:new.rfind(b"\n") + 1]
+        self.pos = start + len(new)
+        for pid in re.findall(rb"Game process (?:added|updated) .*ProcID (\d+)", new):
+            try:
+                game_key(int(pid))
+            except Exception as e:
+                print(f"hypr-launch-ws-daemon: steam log: {e!r}", file=sys.stderr, flush=True)
+
+
 def tag_key(pid):
     seen = set()
     for p in relatives(pid):
@@ -309,6 +378,9 @@ def on_open(addr, ws_name):
         return
     ws = launches[key].ws
     if win["workspace"].get("id") == ws:
+        if ws_name != win["workspace"].get("name"):
+            print(f"{time.strftime('%F %T')} {win['class'] or win['title'] or addr}: "
+                  f"opened on {ws}, you were on {ws_name} ({key[0]})", file=sys.stderr, flush=True)
         return
     # Hyprland 0.55+ (Lua config): dispatch takes a Lua expression.
     hyprctl("dispatch", f'hl.dsp.window.move({{ workspace = {ws}, '
@@ -350,7 +422,8 @@ def handle(event, data):
         on_close("0x" + data)
     elif event == "movewindowv2":
         addr, ws, _ = data.split(",", 2)
-        on_move("0x" + addr, int(ws or 0))
+        if ws.isdigit():  # not a special workspace
+            on_move("0x" + addr, int(ws))
 
 
 def main():
@@ -372,8 +445,14 @@ def main():
             for k in windows[c["address"]]:
                 launches[k].opened = True
 
+    steam = SteamLog()
+    publish()
     buf = b""
     while True:
+        if not select.select([s], [], [], 1)[0]:
+            steam.check()
+            publish()
+            continue
         chunk = s.recv(4096)
         if not chunk:
             return  # Hyprland exited
@@ -385,6 +464,8 @@ def main():
                 handle(event, data)
             except Exception as e:  # never die on one bad window
                 print(f"hypr-launch-ws-daemon: {event}: {e!r}", file=sys.stderr, flush=True)
+        steam.check()
+        publish()
 
 
 if __name__ == "__main__":

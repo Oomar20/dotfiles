@@ -551,6 +551,9 @@ hl.window_rule({
 -- can't take focus. Going back to that desktop lifts it.
 local held = {}     -- address -> true: may not take focus now
 local normal = {}   -- address -> true: a normal window; Hyprland already stops those
+local arriving = {} -- address -> true: opening on another desktop right now
+local unseen = {}   -- address -> number: opened on a hidden desktop, highest is newest
+local covering = {} -- address -> true: an unseen window that went fullscreen
 
 local function hold(win, on)
     held[win.address] = on or nil
@@ -559,12 +562,29 @@ local function hold(win, on)
     }))
 end
 
+local function newest_unseen(windows)
+    local newest
+    for _, w in ipairs(windows) do
+        if unseen[w.address] and (not newest or unseen[w.address] > unseen[newest.address]) then newest = w end
+    end
+    return newest
+end
+
 local function hold_hidden()
     local freed = false
+    local newest = {}   -- hidden desktop -> its newest unseen window, or false
     for _, w in ipairs(hl.get_windows()) do
-        if w.xwayland then
-            local hidden = w.floating and not w.pinned and w.workspace ~= nil
-                and not w.workspace.visible and not normal[w.address]
+        local ws = w.workspace
+        local away = ws ~= nil and not ws.visible and not w.pinned
+        -- An unseen window goes first when you get to its desktop. Focusing the
+        -- app you left there would take a new game out of fullscreen.
+        local second = false
+        if away and next(unseen) then
+            if newest[ws.id] == nil then newest[ws.id] = newest_unseen(hl.get_workspace_windows(ws)) or false end
+            second = newest[ws.id] and newest[ws.id].address ~= w.address
+        end
+        if w.xwayland or arriving[w.address] or held[w.address] or second then
+            local hidden = arriving[w.address] or second or (away and w.xwayland and w.floating and not normal[w.address]) or false
             if hidden ~= (held[w.address] or false) then
                 hold(w, hidden)
                 freed = freed or not hidden
@@ -577,12 +597,15 @@ end
 -- Hyprland picks the window to focus before it reports the switch, when the
 -- windows there are still held, so pick it again.
 local function on_switch(ws)
+    local last = ws and newest_unseen(hl.get_workspace_windows(ws))
+    for _, w in ipairs(ws and hl.get_workspace_windows(ws) or {}) do unseen[w.address] = nil end
     if not hold_hidden() or not ws then return end
     local active = hl.get_active_window()
     if active and active.workspace and active.workspace.visible then return end
-    local last
+    if last and not last.accepts_input then last = nil end
+    local new = last
     for _, w in ipairs(hl.get_workspace_windows(ws)) do
-        if w.accepts_input and w.focus_history_id >= 0
+        if not new and w.accepts_input and w.focus_history_id >= 0
             and (not last or w.focus_history_id < last.focus_history_id) then
             last = w
         end
@@ -590,23 +613,151 @@ local function on_switch(ws)
     if not last then return end
     local pos = hl.get_cursor_pos()
     hl.dispatch(hl.dsp.focus({ window = "address:" .. last.address }))
+    -- Hyprland tried the app you left there first, which ends fullscreen
+    if new and covering[new.address] and (new.fullscreen or 0) == 0 then
+        hl.dispatch(hl.dsp.window.fullscreen({ window = "address:" .. new.address, mode = "fullscreen", action = "set" }))
+    end
+    covering[last.address] = nil
     if pos then hl.dispatch(hl.dsp.cursor.move({ x = pos.x, y = pos.y })) end
 end
 
+hl.on("window.fullscreen", function(w)
+    if w and unseen[w.address] and w.workspace and not w.workspace.visible then
+        covering[w.address] = (w.fullscreen or 0) >= 2 or nil
+    end
+end)
 hl.on("workspace.active", on_switch)
 hl.on("workspace.special_active", on_switch)
 hl.on("window.move_to_workspace", hold_hidden)
 hl.on("window.update_state", hold_hidden)
-hl.on("window.open", hold_hidden)
+hl.on("window.open", function(w)
+    if w then arriving[w.address] = nil end
+    hold_hidden()
+end)
 -- Only normal windows report "urgent", and they do so just before a click in
 -- the bar or on a notification focuses them, so let those through.
 hl.on("window.urgent", function(w)
-    if not w or normal[w.address] then return end
+    if not w or arriving[w.address] then return end
     normal[w.address] = true
-    if held[w.address] then hold(w, false) end
+    if held[w.address] then
+        hold(w, false)
+        hl.timer(hold_hidden, { timeout = 50, type = "oneshot" })
+    end
 end)
 hl.on("window.close", function(w)
-    if w then held[w.address], normal[w.address] = nil, nil end
+    if w then held[w.address], normal[w.address], arriving[w.address], unseen[w.address], covering[w.address] = nil, nil, nil, nil, nil end
 end)
 -- after a config reload, take over the windows held before it
 hl.on("config.reloaded", hold_hidden)
+
+----------------
+-- OPEN WHERE YOU LAUNCHED IT
+----------------
+
+-- hypr-launch-ws-daemon can only move a window after it has shown up on your
+-- desktop and taken the keyboard. This runs before that: when an app was
+-- launched from another desktop, its window goes there unseen. It follows the
+-- daemon's rules and reads what the daemon knows from a small file; whatever
+-- it can't tell in time, the daemon still moves afterwards.
+local launch_state = (os.getenv("XDG_RUNTIME_DIR") or "") .. "/hypr-launch-state-"
+    .. (os.getenv("HYPRLAND_INSTANCE_SIGNATURE") or "")
+local first_window = 900   -- seconds, FIRST_WINDOW in the daemon
+local opened = 0
+local desktops = {}        -- { time since boot, desktop } for each switch
+
+local function read_all(path)
+    local f = io.open(path, "rb")
+    if not f then return "" end
+    local s = f:read("a")
+    f:close()
+    return s or ""
+end
+
+local function uptime()
+    return tonumber(read_all("/proc/uptime"):match("^%S+")) or 0
+end
+
+local function note_desktop(ws)
+    if ws and ws.id and ws.id > 0 then
+        table.insert(desktops, { uptime(), ws.id })
+        if #desktops > 500 then table.remove(desktops, 1) end
+    end
+end
+
+local function desktop_at(time)
+    for i = #desktops, 1, -1 do
+        if desktops[i][1] <= time then return desktops[i][2] end
+    end
+end
+
+-- parent and start time (seconds since boot) of a process
+local function process(pid)
+    local rest = read_all("/proc/" .. pid .. "/stat"):match("^.*%) (.*)$")
+    if not rest then return end
+    local f = {}
+    for word in rest:gmatch("%S+") do f[#f + 1] = word end
+    return tonumber(f[2]), (tonumber(f[20]) or 0) / 100
+end
+
+local function launched_from(pid)
+    local known = {}
+    for key, ws, till in read_all(launch_state):gmatch("(%S+) (%d+) (%d+)\n") do
+        known[key] = { ws = tonumber(ws), till = tonumber(till) }
+    end
+    local now, up = os.time(), uptime()
+    local function pick(key, ws, started)
+        local k = known[key]
+        if k then return now <= k.till and k.ws or nil end
+        return now - started <= first_window and ws or nil
+    end
+
+    local tag, tag_ws, tag_time
+    local root, root_start, climbing
+    local p = pid
+    for _ = 1, 40 do
+        local parent, started = process(p)
+        if not parent then break end
+        local args = read_all("/proc/" .. p .. "/cmdline")
+        if args:sub(1, 400):find("\0SteamLaunch\0", 1, true) then
+            local k = known["game:" .. p]
+            if not k then return end   -- the daemon hasn't seen it yet
+            if now <= k.till then return k.ws end
+        end
+        if not tag then
+            local env = "\0" .. read_all("/proc/" .. p .. "/environ")
+            tag_ws, tag_time = env:match("%zHYPR_LAUNCH_WS=(%d+)"), env:match("%zHYPR_LAUNCH_TIME=(%d+)")
+            tag = tag_ws and tag_time and "tag:" .. tag_ws .. ":" .. tag_time
+        end
+        -- wrapper scripts start right before the app itself
+        if not root then
+            root, root_start, climbing = p, started, true
+        elseif climbing and root_start - started <= 10 then
+            root, root_start = p, started
+        else
+            climbing = false
+        end
+        if parent <= 1 then break end
+        p = parent
+    end
+    local ws = tag and pick(tag, tonumber(tag_ws), tonumber(tag_time))
+    if ws then return ws end
+    if root then return pick("process:" .. root, desktop_at(root_start), now - (up - root_start)) end
+end
+
+hl.on("workspace.active", note_desktop)
+-- not while the config is still loading: Hyprland has no desktops yet then
+hl.on("config.reloaded", function() note_desktop(hl.get_active_workspace()) end)
+hl.on("hyprland.start", function() note_desktop(hl.get_active_workspace()) end)
+
+hl.on("window.open_early", function(w)
+    local here = hl.get_active_workspace()
+    -- somewhere else already: a window rule or its parent window put it there
+    if not w or not here or not w.workspace or w.workspace.id ~= here.id or (w.pid or 0) <= 0 then return end
+    local ok, ws = pcall(launched_from, w.pid)
+    if not ok or not ws or ws < 1 or ws == here.id then return end
+    arriving[w.address] = true
+    opened = opened + 1
+    unseen[w.address] = opened
+    hold(w, true)
+    hl.dispatch(hl.dsp.window.move({ window = "address:" .. w.address, workspace = ws, follow = false }))
+end)
