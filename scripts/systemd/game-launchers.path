@@ -6,7 +6,6 @@ PathChanged=/mnt/linuxstorage/games/steam/steamapps
 PathChanged=/mnt/storage/Games/Steam Games/steamapps
 PathChanged=/mnt/storage/SteamLibrary/steamapps
 PathChanged=/mnt/linuxstorage/SteamLibrary/steamapps
-PathChanged=/mnt/linuxstorage/games/Steam Games/steamapps
 PathChanged=%h/.config/heroic/legendaryConfig/legendary/installed.json
 
 [Install]
