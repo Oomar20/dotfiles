@@ -107,6 +107,7 @@ apps/zed/keymap.json                    .config/zed/keymap.json
 apps/rustyfiles/settings.toml           .config/rustyfiles/settings.toml
 apps/mangohud/MangoHud.conf             .config/MangoHud/MangoHud.conf
 apps/vesktop/settings.json              .config/vesktop/settings.json
+apps/claude/desktop-environment           .config/claude-desktop-debian/environment
 apps/claude/settings.json               .claude/settings.json
 apps/claude/skills/web-design/          .claude/skills/web-design/
 apps/claude/skills/humanizer/           .claude/skills/humanizer/

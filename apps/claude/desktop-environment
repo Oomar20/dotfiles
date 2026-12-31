@@ -1,0 +1,4 @@
+CLAUDE_PASSWORD_STORE=gnome-libsecret
+# Hyprland never tells an XWayland app it lost focus when a stack flips away
+# from it, so Claude skipped the "task finished" notification for the open chat.
+CLAUDE_USE_WAYLAND=1
