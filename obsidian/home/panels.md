@@ -19,16 +19,7 @@ daily: true
 > > ![[Projects.base#Strips]]
 
 > [!lower]
-> > [!bay|hours] Hours with Claude
-> > ```heatmap
-> > source: Journals
-> > field: hours
-> > color: "#3fc9b4"
-> > range: 365d
-> > bands: [{min: 5, alpha: 1, label: "5 h and up"}, {min: 3, alpha: 0.72, label: "3 to 5"}, {min: 1, alpha: 0.46, label: "1 to 3"}, {min: 0, alpha: 0.22, label: "under 1"}]
-> > title: " "
-> > ```
-> >
+> > [!bay|time] Time
 > > ![[Time]]
 > >
 > > > [!later]- Paused projects

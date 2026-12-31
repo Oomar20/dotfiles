@@ -2,7 +2,7 @@ filters:
   and:
     - file.ext == "md"
 formulas:
-  heat: if(hours, html("<span class='heat h" + if(hours >= 5, "4", if(hours >= 3, "3", if(hours >= 1, "2", "1"))) + "'>" + hours.toString() + " h</span>"), "")
+  heat: if(time_total, html("<span class='heat " + time_look + "'>" + time_total.toString() + " h</span>"), if(hours, html("<span class='heat'>" + hours.toString() + " h</span>"), ""))
   day: date(file.basename).format("ddd D MMM")
   open: file.asLink(date(file.basename).format("ddd D MMM"))
   month: date(file.basename).format("YYYY-MM")

@@ -5,7 +5,7 @@ Idea: Home looks like it belongs to the Island desktop. Three quiet dark panels,
 Colours (dark / light)
 - Page `#1b1d21` / `#f1f2f5`, panel `#26292f` to `#212329` / white, tile 5% white / 4.5% ink
 - Text `#eceef2` / `#1d2129`, second line `#a9afba` / `#545b69`
-- Heatmap teal `#3fc9b4`, the vault accent
+- Time calendar, dark / light, one per group in this order: Projects `#00a888` / `#00937c`, Master's `#9887ef` / `#7257e6`, Setup and notes `#e76624` / `#e0601f`, Browsing and social `#338ced` / `#257de0`, Games, video, music `#e24d8b` / `#d6407f`, Not sorted grey. Checked for colour blindness in this order
 - Ring yellow `#f2b84b` / `#b97a00` needs you, green `#6cc08b` / `#2c8a55` moving, grey `#8b93a1` / `#7d8592` waiting or undecided. Never used for anything else
 
 Type
@@ -14,11 +14,11 @@ Type
 Layout
 - Date, links and colour key, then three equal panels: Today, Applications, Projects. One column on a phone, Today first
 - A tile is a ring, a name, a date on the right, and at most two lines of text. Panels 22px corners, tiles 13px
-- Then Hours (heatmap of about 25px squares filling the full row with as many weeks as fit, never stretched cells; time per category under it, the newest day beside the last 7 days; paused projects folded below) and Journal, each a full-width row. The small square beside a day's hours is that day's heatmap shade
+- Then Time (a calendar of about 25px squares filling the full row with as many weeks as fit, never stretched cells; paused projects folded below) and Journal, each a full-width row. A square's colour is the group most of the day went to, stronger for a longer day (under 1, 1 to 3, 3 to 5, 5 hours and up); pointing at it shows the split. The small square beside a journal day is that day's square
 
 Data
 - Today: `Today.md`, built by the journal job from `Reference/Open items.md` and Deadlines each morning, and again when Open items changes
-- Time on this laptop: `Reference/Time.md`, redrawn every 15 minutes by `~/.local/share/time-tracker/timelog.py` (rules in `rules.toml` there). Totals only, no window titles, because the vault syncs to the phone. One teal for every category, grey for Unsorted; names carry the meaning
+- Time calendar: `Reference/Time.md`, redrawn every 15 minutes by `~/.local/share/time-tracker/timelog.py` (rules in `rules.toml` there). Totals only, no window titles, because the vault syncs to the phone. Every day is kept in `days.json` there; days before 29-12-2026 are Claude time only, sorted from old chats once, so don't lose that file. Groups and their order are in `rules.toml`
 - Applications and Projects: `Strips` views in their `.base` files, live
 
 Never

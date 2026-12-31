@@ -143,45 +143,55 @@ body.theme-dark {
 .home .callout[data-callout="lower"] > .callout-title { display: none; }
 .home .callout[data-callout="lower"] > .callout-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .home .callout[data-callout="lower"] .callout[data-callout="bay"] { height: auto; }
-/* hours: the heatmap on its own row, time per category under it */
-.home .callout[data-callout-metadata="hours"] > .callout-content { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 14px; }
-/* time per category (Reference/Time.md, written by ~/.local/share/time-tracker): the newest day beside the last 7 days */
-.home .tl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 48px; margin: 6px 10px 4px; font: 15px/1.35 var(--sb-sans); color: var(--sb-fg); }
-.home .tl-title { grid-column: 1 / -1; font-size: 18px; font-weight: 600; line-height: 1.3; margin-bottom: 4px; }
-.home .tl-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; font-size: 14px; color: var(--sb-fg-2); }
-.home .tl-head b { font-size: 16px; font-weight: 600; color: var(--sb-fg); font-variant-numeric: tabular-nums; }
-.home .tl-row { display: grid; grid-template-columns: 8.4em minmax(0, 1fr) 4em; align-items: center; column-gap: 12px; height: 29px; }
-.home .tl-track { height: 12px; }
-.home .tl-track i { display: block; height: 100%; min-width: 3px; border-radius: 0 4px 4px 0; background: #3fc9b4; }
-.home .tl-row.none .tl-track i { background: var(--sb-fg-2); opacity: 0.45; }
-.home .tl-row.none .tl-name { color: var(--sb-fg-2); }
-.home .tl-val { text-align: end; font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.home .tl-empty { font-size: 14px; color: var(--sb-fg-2); }
-/* Squares of about 25px, as many weeks as fit the row exactly, newest on the right. The block draws a year, older weeks stay hidden on the left */
-.home .block-language-heatmap {
-  --dashy-cell-gap: 5px; --hm-step: 30px; --hm-room: calc(100cqw - 82px + var(--dashy-cell-gap));
-  --hm-weeks: min(53, round(down, var(--hm-room) / var(--hm-step), 1)); --dashy-cell: calc(var(--hm-room) / var(--hm-weeks) - var(--dashy-cell-gap));
-  --dashy-empty: var(--sb-soft); --dashy-surface: none; margin: 0 10px; color: var(--sb-fg);
+/* time: the calendar, then the paused projects */
+.home .callout[data-callout-metadata="time"] > .callout-content { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 14px; }
+/* the calendar (Reference/Time.md, written by ~/.local/share/time-tracker): a square per day in the colour of its main group, stronger for a longer day.
+   Squares of about 25px, as many weeks as fit the row exactly, newest on the right. The note holds a year, older weeks stay hidden on the left */
+body { --tc-1: #00937c; --tc-2: #7257e6; --tc-3: #e0601f; --tc-4: #257de0; --tc-5: #d6407f; --tc-0: #7d8592; --tc-card: #ffffff; }
+body.theme-dark { --tc-1: #00a888; --tc-2: #9887ef; --tc-3: #e76624; --tc-4: #338ced; --tc-5: #e24d8b; --tc-0: #7b828e; --tc-card: #30343b; }
+.home .g1 { --c: var(--tc-1); } .home .g2 { --c: var(--tc-2); } .home .g3 { --c: var(--tc-3); } .home .g4 { --c: var(--tc-4); } .home .g5 { --c: var(--tc-5); } .home .g0 { --c: var(--tc-0); }
+.home .l1 { --a: 32%; } .home .l2 { --a: 50%; } .home .l3 { --a: 74%; } .home .l4 { --a: 100%; }
+.home .tc {
+  --gap: 5px; --step: 30px; --side: 38px; --room: calc(100cqw - 46px - var(--side) + var(--gap));
+  --weeks: min(53, round(down, var(--room) / var(--step), 1)); --cell: calc(var(--room) / var(--weeks) - var(--gap));
+  position: relative; z-index: 2; display: grid; grid-template-columns: var(--side) minmax(0, 1fr); margin: 0 10px; font: 14px/1.4 var(--sb-sans); color: var(--sb-fg-2);
 }
-.home .dashy-hm-side { width: 32px; }
-.home .dashy-hm-scroll { display: flex; flex-direction: column; align-items: flex-end; overflow: hidden; -webkit-mask-image: none !important; mask-image: none !important; }
-.home .dashy-hm-title { display: none; }
-.home .dashy-hm-wrap { margin: 0 0 18px; }
-.home .dashy-hm-cell { border-radius: 6px; }
-.home .dashy-hm-legend { gap: 6px 16px; }
-.home .dashy-hm-swatch { width: 14px; height: 14px; border-radius: 4px; }
-.home :is(.dashy-hm-mon, .dashy-hm-legend, .dashy-hm-side, .dashy-hm-side *) { font-size: 14px; color: var(--sb-fg-2); }
+.home .tc-days { display: grid; grid-auto-rows: var(--cell); row-gap: calc(var(--cell) + 2 * var(--gap)); padding-top: calc(22px + var(--cell) + var(--gap)); }
+.home .tc-days span { display: flex; align-items: center; }
+.home .tc-weeks { display: flex; justify-content: flex-end; gap: var(--gap); min-width: 0; clip-path: inset(-500px -8px -500px 0); }
+.home .tc-week { flex: none; width: var(--cell); display: flex; flex-direction: column; gap: var(--gap); }
+.home .tc-week em { height: 17px; font-style: normal; line-height: 17px; white-space: nowrap; color: var(--sb-fg-2); }
+.home .tc-day { position: relative; display: block; width: var(--cell); height: var(--cell); border-radius: 6px; background: var(--sb-soft); }
+.home .tc-day:is(.l1, .l2, .l3, .l4) { background: color-mix(in srgb, var(--c) var(--a), transparent); }
+.home .tc-day.now { box-shadow: 0 0 0 1.5px var(--sb-fg); }
+.home .tc-day:is(:hover, :focus-visible) { outline: 2px solid var(--sb-fg); outline-offset: 1px; z-index: 20; }
+.home .tc-key { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 14px 0 4px; }
+.home :is(.tc-key, .tc-row) i { display: inline-block; flex: none; width: 14px; height: 14px; margin-inline-end: 7px; border-radius: 4px; background: var(--c); vertical-align: -2px; }
+.home .tc-how { margin-inline-start: auto; }
+/* pointing at a square shows its split */
+.home .tc-card { position: absolute; inset-inline-end: calc(100% + 9px); top: -4px; width: 250px; padding: 12px 14px; border-radius: 13px; background: var(--tc-card); box-shadow: 0 0 0 1px var(--sb-edge), 0 0 0 5px var(--sb-page); color: var(--sb-fg); font-weight: 400; visibility: hidden; pointer-events: none; }
+.home .tc-day:is(:hover, :focus-visible) > .tc-card { visibility: visible; }
+/* and not Obsidian's page preview, which opened on top of it */
+body:has(.home .tc-day:hover) .hover-popover { display: none; }
+.home .callout[data-callout-metadata="time"]:has(.tc-day:is(:hover, :focus-visible)) { position: relative; z-index: 30; }
+.home .tc-week > :nth-child(n + 6) > .tc-card { top: auto; bottom: -4px; }
+.home .tc-week:nth-last-child(n + 14) .tc-card { inset-inline: calc(100% + 9px) auto; }
+.home .tc-card b, .home .tc-row { display: flex; align-items: center; }
+.home .tc-card b { font-weight: 600; } .home .tc-card b span, .home .tc-row span { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.home .tc-row { margin-top: 5px; }
+.home .tc-split { display: flex; gap: 2px; height: 10px; margin: 9px 0; }
+.home .tc-split i { flex: 1 1 0; min-width: 2px; border-radius: 2px; background: var(--c); }
+.home .tc-note { display: block; margin-top: 8px; color: var(--sb-fg-2); }
 .home .callout[data-callout="later"] > .callout-title { padding: 4px 10px; font: 600 15px/1.4 var(--sb-sans); color: var(--sb-fg); }
 .home .callout[data-callout="later"] > .callout-content { padding-top: 6px; }
-/* journal: day, what happened, hours in the heatmap's shade */
+/* journal: day, what happened, hours in the calendar's colour */
 .home .callout[data-callout-metadata="journal"] .bases-list-item-properties { grid-template-columns: 6.2em minmax(0, 1fr) auto; column-gap: 16px; align-items: center; padding: 11px 14px 12px 16px; }
 .home .callout[data-callout-metadata="journal"] .bases-list-item-properties::before { display: none; }
 .home .callout[data-callout-metadata="journal"] .bases-list-property:nth-child(1) { grid-area: 1 / 1; font-size: 15px; }
 .home .callout[data-callout-metadata="journal"] .bases-list-property:nth-child(3) { grid-area: 1 / 2; margin: 0; color: var(--sb-fg-2); font-size: 14px; line-height: 1.4; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .home .callout[data-callout-metadata="journal"] .bases-list-property:nth-child(5) { grid-area: 1 / 3; margin: 0; display: block; overflow: visible; }
 .home .heat { display: inline-flex; align-items: center; gap: 8px; color: var(--sb-fg); font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.home .heat::after { content: ""; width: 14px; height: 14px; border-radius: 4px; background: #3fc9b4; }
-.home .heat.h3::after { opacity: 0.72; } .home .heat.h2::after { opacity: 0.46; } .home .heat.h1::after { opacity: 0.22; }
+.home .heat[class*=" l"]::after { content: ""; width: 14px; height: 14px; border-radius: 4px; background: color-mix(in srgb, var(--c) var(--a), transparent); }
 
 /* no frame around a panel when you point at it; the edit button still shows */
 .home.markdown-source-view .cm-embed-block, .home.markdown-source-view .cm-embed-block:hover { box-shadow: none !important; border-color: transparent !important; outline: none !important; }
@@ -204,8 +214,8 @@ body.theme-dark {
 .is-phone .home .key i:first-child { margin-inline-start: 0; }
 .is-phone .home .unsure { font-size: 0; }
 .is-phone .home .unsure::before { content: "?"; font-size: 14px; }
-@container bays (max-width: 760px) { .home .tl { grid-template-columns: minmax(0, 1fr); row-gap: 18px; } .home .tl-title { margin-bottom: -10px; } }
-.is-phone .home .block-language-heatmap { --dashy-cell-gap: 4px; --hm-step: 27px; }
+@container bays (max-width: 760px) { .home .tc-how { margin-inline-start: 0; } .home .tc-day { position: static; } .home .tc-day > .tc-card.tc-card { inset: calc(22px + 7 * (var(--cell) + var(--gap)) + 4px) 0 auto var(--side); width: auto; z-index: 20; } }
+.is-phone .home .tc { --gap: 4px; --step: 27px; }
 .is-phone .home .callout[data-callout-metadata="journal"] .bases-list-item-properties { grid-template-columns: minmax(0, 1fr) auto; }
 .is-phone .home .callout[data-callout-metadata="journal"] .bases-list-property:nth-child(3) { grid-area: 2 / 1 / 3 / 3; margin-top: 3px; -webkit-line-clamp: 3; }
 .is-phone .home .callout[data-callout-metadata="journal"] .bases-list-property:nth-child(5) { grid-area: 1 / 2; }
