@@ -19,7 +19,7 @@ daily: true
 > > ![[Projects.base#Strips]]
 
 > [!lower]
-> > [!bay|time] Time
+> > [!bay|time] Time [[Time breakdown|Full breakdown]]
 > > ![[Time]]
 > >
 > > > [!later]- Paused projects

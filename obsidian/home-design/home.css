@@ -29,22 +29,22 @@ body.theme-dark {
 .home .cm-embed-block:hover .edit-block-button { opacity: 1; }
 
 /* The panels live in Reference/Home panels.md, shown here as an embed: embeds are read-only, so a click can't open them as raw text */
-.home .markdown-embed[src="Home panels"] { margin: 0; padding: 0; border: none; background: none; }
-.home .markdown-embed[src="Home panels"] > .markdown-embed-title { display: none; }
-.home .markdown-embed[src="Home panels"] > .markdown-embed-content { max-height: none; }
-.home .markdown-embed[src="Home panels"] > .markdown-embed-content > .markdown-preview-view { padding: 0 1px; margin: 0; background: none; }
-.home .markdown-embed[src="Home panels"] > .markdown-embed-content > .markdown-preview-view > .markdown-preview-sizer { max-width: none; min-height: 0 !important; padding: 0 !important; }
-.home .markdown-embed[src="Home panels"] > .markdown-embed-content > .markdown-preview-view > .markdown-preview-sizer > div > * { margin-block: 0; }
-.home .markdown-embed[src="Home panels"] > .markdown-embed-link { top: 6px; inset-inline-end: 0; opacity: 0; transition: opacity 0.15s; }
-.home .markdown-embed[src="Home panels"]:hover > .markdown-embed-link { opacity: 0.6; }
+.home .markdown-embed:is([src="Home panels"], [src="Timetable"]) { margin: 0; padding: 0; border: none; background: none; }
+.home .markdown-embed:is([src="Home panels"], [src="Timetable"]) > .markdown-embed-title { display: none; }
+.home .markdown-embed:is([src="Home panels"], [src="Timetable"]) > .markdown-embed-content { max-height: none; }
+.home .markdown-embed:is([src="Home panels"], [src="Timetable"]) > .markdown-embed-content > .markdown-preview-view { padding: 0 1px; margin: 0; background: none; }
+.home .markdown-embed:is([src="Home panels"], [src="Timetable"]) > .markdown-embed-content > .markdown-preview-view > .markdown-preview-sizer { max-width: none; min-height: 0 !important; padding: 0 !important; }
+.home .markdown-embed:is([src="Home panels"], [src="Timetable"]) > .markdown-embed-content > .markdown-preview-view > .markdown-preview-sizer > div > * { margin-block: 0; }
+.home .markdown-embed:is([src="Home panels"], [src="Timetable"]) > .markdown-embed-link { top: 6px; inset-inline-end: 0; opacity: 0; transition: opacity 0.15s; }
+.home .markdown-embed:is([src="Home panels"], [src="Timetable"]):hover > .markdown-embed-link { opacity: 0.6; }
 
 /* Leaving Home: Obsidian drops the home class about 0.2s before it draws the next note, so the panels flashed as its default blue callouts.
    Hide what is left of Home for that moment. It runs out after 1s, so nothing stays hidden if the class is ever missing */
-:is(.markdown-source-view, .markdown-preview-view):not(.home):has(.markdown-embed[src="Home panels"]) :is(.cm-sizer, .markdown-preview-sizer) { animation: home-leaving 1s step-end; }
+:is(.markdown-source-view, .markdown-preview-view):not(.home):has(.markdown-embed:is([src="Home panels"], [src="Timetable"])) :is(.cm-sizer, .markdown-preview-sizer) { animation: home-leaving 1s step-end; }
 @keyframes home-leaving { from { visibility: hidden; } to { visibility: visible; } }
 
 /* its reference line, which Obsidian shows when the cursor lands on it. Type anything else on that line and it shows again */
-.home .cm-line:has(+ .cm-embed-block > .markdown-embed[src="Home panels"]), .home .cm-line:has(+ .markdown-embed[src="Home panels"]) { height: 0; min-height: 0; padding: 0 !important; overflow: hidden; }
+.home .cm-line:has(+ .cm-embed-block > .markdown-embed:is([src="Home panels"], [src="Timetable"])), .home .cm-line:has(+ .markdown-embed:is([src="Home panels"], [src="Timetable"])) { height: 0; min-height: 0; padding: 0 !important; overflow: hidden; }
 
 /* Date (Dashy's today block, without its link chip) */
 .home .block-language-today { margin: 0; }
@@ -145,6 +145,8 @@ body.theme-dark {
 .home .callout[data-callout="lower"] .callout[data-callout="bay"] { height: auto; }
 /* time: the calendar, then the paused projects */
 .home .callout[data-callout-metadata="time"] > .callout-content { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 14px; }
+.home .callout[data-callout-metadata="time"] > .callout-title .callout-title-inner { display: flex; flex: 1; justify-content: space-between; align-items: baseline; }
+.home .callout[data-callout-metadata="time"] > .callout-title a { font-size: 14px; font-weight: 400; color: var(--sb-fg-2); text-decoration: underline; }
 /* the calendar (Reference/Time.md, written by ~/.local/share/time-tracker): a square per day in the colour of its main group, stronger for a longer day.
    Squares of about 25px, as many weeks as fit the row exactly, newest on the right. The note holds a year, older weeks stay hidden on the left */
 body { --tc-1: #00937c; --tc-2: #7257e6; --tc-3: #e0601f; --tc-4: #257de0; --tc-5: #d6407f; --tc-0: #7d8592; --tc-card: #ffffff; }
@@ -172,7 +174,7 @@ body.theme-dark { --tc-1: #00a888; --tc-2: #9887ef; --tc-3: #e76624; --tc-4: #33
 .home .tc-card { position: absolute; inset-inline-end: calc(100% + 9px); top: -4px; width: 250px; padding: 12px 14px; border-radius: 13px; background: var(--tc-card); box-shadow: 0 0 0 1px var(--sb-edge), 0 0 0 5px var(--sb-page); color: var(--sb-fg); font-weight: 400; visibility: hidden; pointer-events: none; }
 .home .tc-day:is(:hover, :focus-visible) > .tc-card { visibility: visible; }
 /* and not Obsidian's page preview, which opened on top of it */
-body:has(.home .tc-day:hover) .hover-popover { display: none; }
+body:has(.home :is(.tc-day, .tt > b a):hover) .hover-popover { display: none; }
 .home .callout[data-callout-metadata="time"]:has(.tc-day:is(:hover, :focus-visible)) { position: relative; z-index: 30; }
 .home .tc-week > :nth-child(n + 6) > .tc-card { top: auto; bottom: -4px; }
 .home .tc-week:nth-last-child(n + 14) .tc-card { inset-inline: calc(100% + 9px) auto; }
@@ -182,6 +184,37 @@ body:has(.home .tc-day:hover) .hover-popover { display: none; }
 .home .tc-split { display: flex; gap: 2px; height: 10px; margin: 9px 0; }
 .home .tc-split i { flex: 1 1 0; min-width: 2px; border-radius: 2px; background: var(--c); }
 .home .tc-note { display: block; margin-top: 8px; color: var(--sb-fg-2); }
+/* the timetable (Reference/Time breakdown.md, which shows Reference/Timetable.md): a row per day, a square per half hour */
+.home .tt-page { container: timetable / inline-size; font: 14px/1.4 var(--sb-sans); color: var(--sb-fg); }
+.home .tt-title { margin: 0 0 16px; font: 700 34px/1.2 var(--sb-sans); letter-spacing: -0.01em; }
+.home .tt-panel { padding: 16px 22px 18px; border-radius: 22px; background: var(--sb-panel); box-shadow: inset 0 0 0 1px var(--sb-edge); }
+.home .tt-page .tc-key { color: var(--sb-fg-2); }
+.home .tt-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 16px; margin-bottom: 10px; font-size: 18px; font-weight: 600; }
+.home .tt-head span { font-size: 14px; font-weight: 400; color: var(--sb-fg-2); }
+.home .tt { display: grid; grid-template-columns: 6.6em repeat(48, minmax(0, 1fr)) 4.2em; gap: 5px 4px; align-items: center; }
+.home .tt > em { grid-column: span 6; font-style: normal; color: var(--sb-fg-2); }
+.home .tt > b { font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.home .tt > b:nth-of-type(even) { text-align: end; }
+.home .tt > b a { color: var(--sb-fg); font-weight: 500; text-decoration: none; } .home .tt > b a:hover { text-decoration: underline; }
+.home .tt s { position: relative; aspect-ratio: 1; border-radius: 5px; background: var(--sb-soft); text-decoration: none; }
+.home .tt s[tabindex] { background: color-mix(in srgb, var(--c) var(--a), transparent); cursor: default; }
+.home .tt s[tabindex]:is(:hover, :focus-visible) { outline: 2px solid var(--sb-fg); outline-offset: 1px; z-index: 20; }
+.home .tt s:is(:hover, :focus-visible) > .tc-card { visibility: visible; }
+.home .tt .tc-card { inset: -4px auto auto calc(100% + 9px); }
+.home .tt .tt-left > .tc-card { inset-inline: auto calc(100% + 9px); }
+.home .tt .tt-up > .tc-card { top: auto; bottom: -4px; }
+/* no room for 48 squares in a row: turn it, a column per day and time going down */
+@container timetable (max-width: 900px) {
+  .home .tt { position: relative; grid-auto-flow: column; grid-template-columns: 3em repeat(var(--days), minmax(0, 1fr)); grid-template-rows: auto repeat(48, 13px); gap: 3px 4px; }
+  .home .tt > em { grid-column: auto; grid-row: span 6; align-self: start; line-height: 13px; }
+  .home .tt > b { text-align: center; } .home .tt > b span, .home .tt > b:nth-of-type(even) { display: none; }
+  .home .tt s { position: static; aspect-ratio: auto; height: 100%; border-radius: 4px; }
+  .home .tt s > .tc-card.tc-card { inset: auto 0 auto auto; width: min(250px, 100% - 3em); margin-top: 20px; } /* no top: it stays beside its square */
+  .home .tt .tt-left > .tc-card.tc-card { margin-top: -7px; transform: translateY(-100%); }
+  .home .tt-panel { padding: 14px 14px 16px; }
+  .home .tc-how { margin-inline-start: 0; }
+}
+@container timetable (max-width: 420px) { .home .tt > b:nth-of-type(4n + 1) { visibility: hidden; } } /* every other date, or they touch */
 .home .callout[data-callout="later"] > .callout-title { padding: 4px 10px; font: 600 15px/1.4 var(--sb-sans); color: var(--sb-fg); }
 .home .callout[data-callout="later"] > .callout-content { padding-top: 6px; }
 /* journal: day, what happened, hours in the calendar's colour */

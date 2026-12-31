@@ -47,6 +47,7 @@ obsidian/settings/iconize.json          Obsidian/Notes/.obsidian/plugins/obsidia
 obsidian/snippets/                      Obsidian/Notes/.obsidian/snippets/
 obsidian/home/Home.md                   Obsidian/Notes/Home.md
 obsidian/home/panels.md                 Obsidian/Notes/Reference/Home panels.md
+obsidian/home/time-breakdown.md         Obsidian/Notes/Reference/Time breakdown.md
 obsidian/home/Journal.base              Obsidian/Notes/Reference/Journal.base
 obsidian/home/Projects.base             Obsidian/Notes/Projects/Projects.base
 obsidian/home/Applications.base         Obsidian/Notes/Projects/Master's 2027/Applications.base

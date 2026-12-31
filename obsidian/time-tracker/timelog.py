@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Sorts what the tracker recorded into categories, for the journals and Home in Obsidian.
 
-  timelog update            write finished days into the journals and redraw Reference/Time.md
+  timelog update            write finished days into the journals and redraw Reference/Time.md and Timetable.md
   timelog report [DAY]      totals for a day (default today), what each is made of, and what is unsorted
   timelog check             is it recording, and were there gaps today
 
@@ -25,6 +25,7 @@ VAULT = os.path.expanduser(os.environ.get("TIMELOG_VAULT") or R["vault"])
 START = date.fromisoformat(R["start"])
 CATS = R["categories"]
 GROUPS = R["groups"]  # the calendar's colours, g1 g2... in home.css, in this order; "unsorted" is g0
+HALVES = os.path.join(HERE, "half-hours.json")  # the same days by half hour: {day: {half hour since 05:00: {category: seconds}}}
 DAYS = os.path.join(HERE, "days.json")  # seconds per category for every day; before START that is Claude time only
 
 
@@ -334,21 +335,39 @@ def day_segments(day, found):
     return out
 
 
-def sort_day(day, found, claude):
-    """({category: seconds}, {category: Counter of what it was})"""
-    total, detail, unknown = Counter(), defaultdict(Counter), Counter()
+def sorted_segments(day, found, claude):
+    """[(start, seconds, category, what it was)]"""
+    out, unknown = [], Counter()
     for sec, app, title, url, when in day_segments(day, found):
         cat, what = classify(app, title, url, when, claude)
-        if cat:
-            total[cat] += sec
-            detail[cat][what] += sec
-        else:
-            unknown[what, bool(url) or what.startswith("page:")] += sec
-    for (what, is_page), sec in unknown.items():
-        cat = "browsing" if is_page and sec < R["small_site_minutes"] * 60 else "unsorted"
+        page = bool(url) or what.startswith("page:")
+        out.append((when, sec, cat, what, page))
+        if not cat:
+            unknown[what, page] += sec
+    small = lambda what, page: page and unknown[what, page] < R["small_site_minutes"] * 60
+    return [(when, sec, cat or ("browsing" if small(what, page) else "unsorted"), what) for when, sec, cat, what, page in out]
+
+
+def sort_day(day, found, claude):
+    """({category: seconds}, {category: Counter of what it was})"""
+    total, detail = Counter(), defaultdict(Counter)
+    for _, sec, cat, what in sorted_segments(day, found, claude):
         total[cat] += sec
         detail[cat][what] += sec
     return total, detail
+
+
+def half_hours(day, segments):
+    """{half hour since 05:00: {category: seconds}}"""
+    out, base = defaultdict(Counter), bounds(day)[0]
+    for start, sec, cat, _ in segments:
+        at, end = start, start + sec
+        while end - at > 0.001:
+            i = int((at - base) // 1800)
+            upto = min(end, base + (i + 1) * 1800)
+            out[min(i, 47)][cat] += upto - at
+            at = upto
+    return out
 
 
 # ---------- writing
@@ -415,14 +434,18 @@ def level(sec):
     return 4 if sec >= 5 * 3600 else 3 if sec >= 3 * 3600 else 2 if sec >= 3600 else 1
 
 
-def card(day, total):
+def card(name, total, note=""):
     """What a square shows when you point at it."""
     rows = sorted((c for c in total if total[c] >= 30), key=lambda c: (c == "unsorted", -total[c]))
     split = sorted(rows, key=lambda c: (group_of(c) or 99, -total[c]))
-    return (f'<span class="tc-card"><b>{day:%A} {day.day} {day:%b}<span>{amount(sum(total.values()))}</span></b><span class="tc-split">'
+    return (f'<span class="tc-card"><b>{name}<span>{amount(sum(total.values()))}</span></b><span class="tc-split">'
             + "".join(f'<i class="g{group_of(c)}" style="flex-grow:{total[c]:.0f}"></i>' for c in split) + "</span>"
             + "".join(f'<span class="tc-row"><i class="g{group_of(c)}"></i>{html.escape(CATS[c])}<span>{amount(total[c])}</span></span>' for c in rows)
-            + ('<span class="tc-note">Claude time only</span>' if day < START else "") + "</span>")
+            + (f'<span class="tc-note">{note}</span>' if note else "") + "</span>")
+
+
+def only_claude(day):
+    return "Claude time only" if day < START else ""
 
 
 def calendar(today, by_day, weeks=53):
@@ -437,18 +460,44 @@ def calendar(today, by_day, weeks=53):
             total = by_day.get(d) or {}
             sec = sum(total.values())
             look = "tc-day" + (f" g{main_group(total)} l{level(sec)}" if sec >= 60 else "") + (" now" if d == today else "")
-            inside = card(d, total) if sec >= 60 else ""
+            inside = card(f"{d:%A} {d.day} {d:%b}", total, only_claude(d)) if sec >= 60 else ""
             if os.path.exists(os.path.join(VAULT, "Journals", f"{d}.md")):
                 out.append(f'<a class="internal-link {look}" data-href="{d}" href="{d}">{inside}</a>')
             else:
                 out.append(f'<span class="{look}"{" tabindex=0" if inside else ""}>{inside}</span>')
         out.append("</div>")
-    key = "".join(f'<span><i class="g{i}"></i>{html.escape(g["name"])}</span>' for i, g in enumerate(GROUPS, 1))
-    return "".join(out) + f'</div><div class="tc-key">{key}<span><i class="g0"></i>{html.escape(CATS["unsorted"])}</span><span class="tc-how">Stronger colour, longer day</span></div></div>'
+    return "".join(out) + f'</div>{key("Stronger colour, longer day")}</div>'
 
 
-def panel(today, by_day):
-    return f'---\ncssclasses: [timelog]\n---\n{calendar(today, by_day)}\n'
+def key(how):
+    names = "".join(f'<span><i class="g{i}"></i>{html.escape(g["name"])}</span>' for i, g in enumerate(GROUPS, 1))
+    return f'<div class="tc-key">{names}<span><i class="g0"></i>{html.escape(CATS["unsorted"])}</span><span class="tc-how">{how}</span></div>'
+
+
+def clock(half):
+    return f"{(DAY_START + half // 2) % 24:02d}:{half % 2 * 30:02d}"
+
+
+def timetable(today, by_day, halves, days=14):
+    """A row per day, a square per half hour. On a narrow page the CSS turns it: a column per day."""
+    out = [f'<div class="tt-page"><div class="tt-title">Time</div><div class="tt-panel"><div class="tt-head">Last {days} days<span>One square is half an hour</span></div>'
+           f'<div class="tt" style="--days:{days}"><b></b>' + "".join(f"<em>{clock(h)}</em>" for h in range(0, 48, 6)) + "<b></b>"]
+    for d in (today - timedelta(days=i) for i in range(days)):
+        total, slots = sum((by_day.get(d) or {}).values()), halves.get(d) or {}
+        name = f'<span>{d:%a} </span>{d.day}<span> {d:%b}</span>'
+        journal = os.path.exists(os.path.join(VAULT, "Journals", f"{d}.md"))
+        out.append(f'<b>' + (f'<a class="internal-link" data-href="{d}" href="{d}">{name}</a>' if journal else name) + "</b>")
+        for h in range(48):
+            t = slots.get(h) or {}
+            sec = sum(t.values())
+            if sec < 60:
+                out.append("<s></s>")
+                continue
+            look = f"g{main_group(t)} l{2 if sec < 600 else 3 if sec < 1200 else 4}"
+            side = ("tt-left " if h >= 24 else "") + ("tt-up " if (today - d).days >= days // 2 else "")
+            out.append(f'<s class="{side}{look}" tabindex="0">{card(f"{d:%a} {d.day} {d:%b}, {clock(h)}", t, only_claude(d))}</s>')
+        out.append(f'<b>{amount(total) if total >= 60 else ""}</b>')
+    return "".join(out) + f'</div>{key("Stronger colour, more of the half hour")}</div></div>'
 
 
 def logical_today():
@@ -465,16 +514,36 @@ def wait_for_tracker(seconds=30):
             time.sleep(1)
 
 
+def saved(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {}
+
+
 def remember(by_day):
     """Adds these days to days.json and returns all of them. A day the tracker has lost keeps what was saved."""
-    try:
-        with open(DAYS) as f:
-            saved = json.load(f)
-    except FileNotFoundError:
-        saved = {}
-    saved.update({str(d): {c: round(s) for c, s in t.items() if s >= 1} for d, t in by_day.items() if sum(t.values()) >= 60})
-    write(DAYS, json.dumps(dict(sorted(saved.items())), indent=0))
-    return {date.fromisoformat(d): t for d, t in saved.items()}
+    old = saved(DAYS)
+    old.update({str(d): {c: round(s) for c, s in t.items() if s >= 1} for d, t in by_day.items() if sum(t.values()) >= 60})
+    write(DAYS, json.dumps(dict(sorted(old.items())), indent=0))
+    return {date.fromisoformat(d): t for d, t in old.items()}
+
+
+def remember_halves(by_day):
+    """The same for half-hours.json."""
+    old = saved(HALVES)
+    for d, slots in by_day.items():
+        if sum(sum(t.values()) for t in slots.values()) >= 60:
+            old[str(d)] = {str(h): {c: round(s) for c, s in t.items() if s >= 1} for h, t in sorted(slots.items())}
+    write(HALVES, json.dumps(dict(sorted(old.items())), separators=(",", ":")))
+    return {date.fromisoformat(d): {int(h): t for h, t in slots.items()} for d, slots in old.items()}
+
+
+def write_note(name, text):
+    path, new = os.path.join(VAULT, "Reference", name), f"---\ncssclasses: [timelog]\n---\n{text}\n"
+    if not os.path.exists(path) or open(path, encoding="utf-8").read() != new:
+        write(path, new)
 
 
 def update():
@@ -482,12 +551,15 @@ def update():
     watch()
     found, claude, today = buckets(), Claude(), logical_today()
     first = max(START, today - timedelta(days=REDO_DAYS))
-    by_day = {d: sort_day(d, found, claude)[0] for d in (first + timedelta(days=i) for i in range((today - first).days + 1))}
+    by_day, halves = {}, {}
+    for d in (first + timedelta(days=i) for i in range((today - first).days + 1)):
+        segments = sorted_segments(d, found, claude)
+        by_day[d], halves[d] = Counter(), half_hours(d, segments)
+        for _, sec, cat, _ in segments:
+            by_day[d][cat] += sec
     everything = remember(by_day)
-    path = os.path.join(VAULT, "Reference", "Time.md")
-    new = panel(today, everything)
-    if not os.path.exists(path) or open(path, encoding="utf-8").read() != new:
-        write(path, new)
+    write_note("Time.md", calendar(today, everything))
+    write_note("Timetable.md", timetable(today, everything, remember_halves(halves)))
     write_journals({d: t for d, t in by_day.items() if d < today})
 
 

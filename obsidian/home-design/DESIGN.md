@@ -15,10 +15,11 @@ Layout
 - Date, links and colour key, then three equal panels: Today, Applications, Projects. One column on a phone, Today first
 - A tile is a ring, a name, a date on the right, and at most two lines of text. Panels 22px corners, tiles 13px
 - Then Time (a calendar of about 25px squares filling the full row with as many weeks as fit, never stretched cells; paused projects folded below) and Journal, each a full-width row. A square's colour is the group most of the day went to, stronger for a longer day (under 1, 1 to 3, 3 to 5, 5 hours and up); pointing at it shows the split. The small square beside a journal day is that day's square
+- Time breakdown (`Reference/Time breakdown.md`, linked from the Time panel) shows the timetable in `Reference/Timetable.md`: 14 days, a row per day, a square per half hour, same colours. Under 900px it turns: a column per day, time going down. No bar charts here: the first ones were turned down
 
 Data
 - Today: `Today.md`, built by the journal job from `Reference/Open items.md` and Deadlines each morning, and again when Open items changes
-- Time calendar: `Reference/Time.md`, redrawn every 15 minutes by `~/.local/share/time-tracker/timelog.py` (rules in `rules.toml` there). Totals only, no window titles, because the vault syncs to the phone. Every day is kept in `days.json` there; days before 29-12-2026 are Claude time only, sorted from old chats once, so don't lose that file. Groups and their order are in `rules.toml`
+- Time calendar: `Reference/Time.md`, redrawn every 15 minutes by `~/.local/share/time-tracker/timelog.py` (rules in `rules.toml` there). Totals only, no window titles, because the vault syncs to the phone. Every day is kept in `days.json` there; days before 29-12-2026 are Claude time only, sorted from old chats once, and `half-hours.json` has the same days by half hour, so don't lose those files. Groups and their order are in `rules.toml`
 - Applications and Projects: `Strips` views in their `.base` files, live
 
 Never
