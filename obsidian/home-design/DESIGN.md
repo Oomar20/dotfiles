@@ -16,6 +16,7 @@ Layout
 - A tile is a ring, a name, a date on the right, and at most two lines of text. Panels 22px corners, tiles 13px
 - Then Time (a calendar of about 25px squares filling the full row with as many weeks as fit, never stretched cells; paused projects folded below) and Journal, each a full-width row. A square's colour is the group most of the day went to, stronger for a longer day (under 1, 1 to 3, 3 to 5, 5 hours and up); pointing at it shows the split. The small square beside a journal day is that day's square
 - Time breakdown (`Reference/Time breakdown.md`, linked from the Time panel) shows the timetable in `Reference/Timetable.md`: 14 days, a row per day, a square per half hour, same colours. Under 900px it turns: a column per day, time going down. No bar charts here: the first ones were turned down
+- A click on a calendar square or a day's name in the timetable opens that day's page (`Reference/Time days/Time <date>.md`): the same chart for one day, a row per category, with links to the days beside it and its journal. The charts are in `Time data <month>.md`; the pages only embed them, so a click can't open raw text
 
 Data
 - Today: `Today.md`, built by the journal job from `Reference/Open items.md` and Deadlines each morning, and again when Open items changes

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Sorts what the tracker recorded into categories, for the journals and Home in Obsidian.
 
-  timelog update            write finished days into the journals and redraw Reference/Time.md and Timetable.md
+  timelog update            write finished days into the journals and redraw Reference/Time.md, Timetable.md and Time days/
   timelog report [DAY]      totals for a day (default today), what each is made of, and what is unsorted
   timelog check             is it recording, and were there gaps today
 
@@ -444,6 +444,14 @@ def card(name, total, note=""):
             + (f'<span class="tc-note">{note}</span>' if note else "") + "</span>")
 
 
+def has_journal(day):
+    return os.path.exists(os.path.join(VAULT, "Journals", f"{day}.md"))
+
+
+def link(page, text):
+    return f'<a class="internal-link" data-href="{page}" href="{page}">{text}</a>'
+
+
 def only_claude(day):
     return "Claude time only" if day < START else ""
 
@@ -461,10 +469,8 @@ def calendar(today, by_day, weeks=53):
             sec = sum(total.values())
             look = "tc-day" + (f" g{main_group(total)} l{level(sec)}" if sec >= 60 else "") + (" now" if d == today else "")
             inside = card(f"{d:%A} {d.day} {d:%b}", total, only_claude(d)) if sec >= 60 else ""
-            if os.path.exists(os.path.join(VAULT, "Journals", f"{d}.md")):
-                out.append(f'<a class="internal-link {look}" data-href="{d}" href="{d}">{inside}</a>')
-            else:
-                out.append(f'<span class="{look}"{" tabindex=0" if inside else ""}>{inside}</span>')
+            page = f"Time {d}" if inside else str(d) if has_journal(d) else ""
+            out.append(f'<a class="internal-link {look}" data-href="{page}" href="{page}">{inside}</a>' if page else f'<span class="{look}"></span>')
         out.append("</div>")
     return "".join(out) + f'</div>{key("Stronger colour, longer day")}</div>'
 
@@ -485,8 +491,7 @@ def timetable(today, by_day, halves, days=14):
     for d in (today - timedelta(days=i) for i in range(days)):
         total, slots = sum((by_day.get(d) or {}).values()), halves.get(d) or {}
         name = f'<span>{d:%a} </span>{d.day}<span> {d:%b}</span>'
-        journal = os.path.exists(os.path.join(VAULT, "Journals", f"{d}.md"))
-        out.append(f'<b>' + (f'<a class="internal-link" data-href="{d}" href="{d}">{name}</a>' if journal else name) + "</b>")
+        out.append("<b>" + (link(f"Time {d}", name) if total >= 60 else name) + "</b>")
         for h in range(48):
             t = slots.get(h) or {}
             sec = sum(t.values())
@@ -512,6 +517,46 @@ def wait_for_tracker(seconds=30):
             return get("buckets/")
         except OSError:
             time.sleep(1)
+
+
+def day_chart(day, total, slots, before=None, after=None):
+    """One day like the timetable, with a row per category. On a narrow page the CSS turns it."""
+    rows = sorted((c for c in total if total[c] >= 30), key=lambda c: (c == "unsorted", -total[c]))
+    links = [link(f"Time {before}", "Previous day") if before else "", link(f"Time {after}", "Next day") if after else "",
+             link(str(day), "Journal") if has_journal(day) else "", link("Time breakdown", "Last 14 days")]
+    out = [f'<div class="tt-page"><div class="tt-title">{day:%A} {day.day} {day:%B}</div><div class="tt-nav">{"".join(links)}</div>'
+           f'<div class="tt-panel"><div class="tt-head">{amount(sum(total.values()))}<span>One square is half an hour</span></div>'
+           f'<div class="tt tt-day" style="--days:{len(rows)}"><b></b>' + "".join(f"<em>{clock(h)}</em>" for h in range(0, 48, 6)) + "<b></b>"]
+    for n, c in enumerate(rows):
+        name = html.escape(CATS[c])
+        out.append(f'<b>{name}<span>{amount(total[c])}</span></b>')
+        for h in range(48):
+            sec = (slots.get(h) or {}).get(c, 0)
+            if sec < 30:
+                out.append("<s></s>")
+                continue
+            look = f"g{group_of(c)} l{1 if sec < 300 else 2 if sec < 600 else 3 if sec < 1200 else 4}"
+            side = ("tt-left " if h >= 24 else "") + ("tt-up " if n and n >= len(rows) / 2 else "")
+            out.append(f'<s class="{side}{look}" tabindex="0"><span class="tc-card"><b>{name}, {clock(h)}<span>{amount(sec)}</span></b></span></s>')
+        out.append(f"<b>{amount(total[c])}</b>")
+    unknown = sum(total.values()) - sum(sum(t.values()) for t in slots.values())
+    notes = [only_claude(day)] + ([f"{amount(unknown)} has no time of day, because the old chat is gone"] if unknown > 360 else [])
+    return "".join(out) + f'</div><div class="tc-key"><span>{". ".join(n for n in notes if n)}</span><span class="tc-how">Stronger colour, more of the half hour</span></div></div></div>'
+
+
+def write_days(by_day, halves):
+    """A page per day that only shows its part of the month's note, so a click can't open the chart as raw text."""
+    folder = os.path.join(VAULT, "Reference", "Time days")
+    os.makedirs(folder, exist_ok=True)
+    days, months = sorted(d for d, t in by_day.items() if sum(t.values()) >= 60), defaultdict(list)
+    for i, d in enumerate(days):
+        chart = day_chart(d, by_day[d], halves.get(d) or {}, days[i - 1] if i else None, days[i + 1] if i + 1 < len(days) else None)
+        months[f"{d:%Y-%m}"].append(f"## {d}\n\n{chart}\n")
+        page = os.path.join(folder, f"Time {d}.md")
+        if not os.path.exists(page):
+            write(page, f"---\ncssclasses: [home]\n---\n![[Time data {d:%Y-%m}#{d}]]\n")
+    for month, parts in months.items():
+        write_note(f"Time days/Time data {month}.md", "\n".join(parts))
 
 
 def saved(path):
@@ -559,7 +604,9 @@ def update():
             by_day[d][cat] += sec
     everything = remember(by_day)
     write_note("Time.md", calendar(today, everything))
-    write_note("Timetable.md", timetable(today, everything, remember_halves(halves)))
+    halves = remember_halves(halves)
+    write_note("Timetable.md", timetable(today, everything, halves))
+    write_days(everything, halves)
     write_journals({d: t for d, t in by_day.items() if d < today})
 
 
